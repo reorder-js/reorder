@@ -13,6 +13,11 @@ export enum DunningAttemptStatus {
   FAILED = "failed",
 }
 
+export enum DunningDiscountSource {
+  AUTOMATIC_FINAL_ATTEMPT = "automatic_final_attempt",
+  MANUAL = "manual",
+}
+
 export type DunningRetrySchedule = {
   strategy: "fixed_intervals"
   intervals: number[]
@@ -36,6 +41,11 @@ export type DunningCaseData = {
   recovered_at: string | null
   closed_at: string | null
   recovery_reason: string | null
+  discount_applied_at: string | null
+  discount_percentage: number | null
+  discount_amount: number | null
+  discount_source: DunningDiscountSource | null
+  discount_credit_line_id: string | null
   metadata: Record<string, unknown> | null
   created_at: string
   updated_at: string
@@ -52,6 +62,10 @@ export type DunningAttemptData = {
   error_code: string | null
   error_message: string | null
   payment_reference: string | null
+  charged_amount: number | null
+  discount_applied: boolean
+  customer_notified_at: string | null
+  notification_error: string | null
   metadata: Record<string, unknown> | null
   created_at: string
   updated_at: string

@@ -25,6 +25,7 @@ export enum ActivityLogEventType {
   DUNNING_RECOVERED = "dunning.recovered",
   DUNNING_UNRECOVERED = "dunning.unrecovered",
   DUNNING_RETRY_SCHEDULE_UPDATED = "dunning.retry_schedule_updated",
+  DUNNING_DISCOUNT_APPLIED = "dunning.discount_applied",
   CANCELLATION_CASE_STARTED = "cancellation.case_started",
   CANCELLATION_OFFER_APPLIED = "cancellation.offer_applied",
   CANCELLATION_REASON_UPDATED = "cancellation.reason_updated",

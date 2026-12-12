@@ -1,5 +1,9 @@
 import { createFindParams } from "@medusajs/medusa/api/utils/validators"
 import { z } from "@medusajs/framework/zod"
+import {
+  PLAN_OFFER_DUNNING_DISCOUNT_MAX_PERCENTAGE,
+  PLAN_OFFER_DUNNING_DISCOUNT_MIN_PERCENTAGE,
+} from "../../../modules/plan-offer/types"
 
 const stringToBoolean = z.preprocess((value) => {
   if (typeof value === "string") {
@@ -36,11 +40,40 @@ const planOfferDiscountInputSchema = z.object({
   value: z.number().positive(),
 })
 
+const planOfferDunningDiscountSchema = z.object({
+  enabled: z.boolean(),
+  percentage: z
+    .number()
+    .int()
+    .min(PLAN_OFFER_DUNNING_DISCOUNT_MIN_PERCENTAGE)
+    .max(PLAN_OFFER_DUNNING_DISCOUNT_MAX_PERCENTAGE)
+    .nullable(),
+}).superRefine((dunningDiscount, ctx) => {
+  if (!dunningDiscount.enabled && dunningDiscount.percentage !== null) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message:
+        "'rules.dunning_discount.percentage' must be null when the dunning discount is disabled",
+      path: ["percentage"],
+    })
+  }
+
+  if (dunningDiscount.enabled && dunningDiscount.percentage === null) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message:
+        "'rules.dunning_discount.percentage' is required when the dunning discount is enabled",
+      path: ["percentage"],
+    })
+  }
+})
+
 const planOfferRulesSchema = z.object({
   minimum_cycles: z.number().int().positive().nullable(),
   trial_enabled: z.boolean(),
   trial_days: z.number().int().positive().nullable(),
   stacking_policy: planOfferStackingPolicySchema,
+  dunning_discount: planOfferDunningDiscountSchema.optional().nullable(),
 }).superRefine((rules, ctx) => {
   if (!rules.trial_enabled && rules.trial_days !== null) {
     ctx.addIssue({

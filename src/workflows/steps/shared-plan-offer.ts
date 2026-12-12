@@ -3,9 +3,12 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import type {
   PlanOfferAllowedFrequency,
   PlanOfferDiscountPerFrequency,
+  PlanOfferDunningDiscount,
   PlanOfferRules,
 } from "../../modules/plan-offer/types"
 import {
+  PLAN_OFFER_DUNNING_DISCOUNT_MAX_PERCENTAGE,
+  PLAN_OFFER_DUNNING_DISCOUNT_MIN_PERCENTAGE,
   PlanOfferDiscountType,
   PlanOfferFrequencyInterval,
   PlanOfferScope,
@@ -38,6 +41,7 @@ export type UpsertPlanOfferInput = {
       | "allowed"
       | "disallow_all"
       | "disallow_subscription_discounts"
+    dunning_discount?: PlanOfferDunningDiscount | null
   } | null
   metadata?: Record<string, unknown> | null
 }
@@ -302,7 +306,41 @@ function normalizeRules(
     trial_enabled: rules.trial_enabled,
     trial_days: rules.trial_days ?? null,
     stacking_policy: normalizeStackingPolicy(rules.stacking_policy),
+    dunning_discount: normalizeDunningDiscount(rules.dunning_discount),
   }
+}
+
+function normalizeDunningDiscount(
+  dunningDiscount: PlanOfferDunningDiscount | null | undefined
+): PlanOfferDunningDiscount | null {
+  if (dunningDiscount === undefined || dunningDiscount === null) {
+    return null
+  }
+
+  if (!dunningDiscount.enabled) {
+    if (dunningDiscount.percentage !== null) {
+      throw planOfferErrors.invalidData(
+        "'rules.dunning_discount.percentage' must be null when the dunning discount is disabled"
+      )
+    }
+
+    return { enabled: false, percentage: null }
+  }
+
+  const percentage = dunningDiscount.percentage
+
+  if (
+    percentage === null ||
+    !Number.isInteger(percentage) ||
+    percentage < PLAN_OFFER_DUNNING_DISCOUNT_MIN_PERCENTAGE ||
+    percentage > PLAN_OFFER_DUNNING_DISCOUNT_MAX_PERCENTAGE
+  ) {
+    throw planOfferErrors.invalidData(
+      `'rules.dunning_discount.percentage' must be an integer between ${PLAN_OFFER_DUNNING_DISCOUNT_MIN_PERCENTAGE} and ${PLAN_OFFER_DUNNING_DISCOUNT_MAX_PERCENTAGE} when the dunning discount is enabled`
+    )
+  }
+
+  return { enabled: true, percentage }
 }
 
 export async function assertPlanOfferTargetExists(
