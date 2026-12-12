@@ -285,7 +285,7 @@ Order of operations, inside the retry attempt and before payment:
 2. add an order credit line (`reference = "dunning_discount"`, `reference_id = dunning_case_id`) with `createOrderCreditLinesWorkflow`; the order total, and so the retry charge, drops by the credit
 3. store the discount on the case and the attempt, and write a `dunning.discount_applied` activity log event after the workflow step
 
-If the email cannot be sent, the discount is skipped: no credit line is created, the attempt charges the full amount, and the error is stored in `dunning_attempt.notification_error`. A discounted charge is never silent. A default Medusa install has no `email` notification provider, so merchants must configure one before dunning discounts can apply.
+If the email cannot be sent, the discount is skipped: no credit line is created, the attempt charges the full amount, and the error is stored in `dunning_attempt.notification_error`. A discounted charge is never silent. A skipped discount is not written to the activity log: it is visible on the attempt (`notification_error`, shown in the Admin attempt timeline) and in the structured operational log (`dunning.discount` with outcome `blocked`). A default Medusa install has no `email` notification provider, so merchants must configure one before dunning discounts can apply.
 
 If the email is sent but the credit line cannot be created, the attempt is blocked so the customer is never charged more than the email said.
 

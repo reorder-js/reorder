@@ -210,7 +210,7 @@ The A5 precheck cannot use a public API. Options considered:
   - Workflow errors reject with a serialized error object, not an `Error` instance, so tests assert `rejects.toMatchObject({ message })` instead of `rejects.toThrow`.
   - Manual localhost check: with Medusa's `local` notification provider on the `email` channel, a manual 50% discount charged 15 instead of 30, logged the email, and wrote `dunning.discount_applied`.
   - Fixed during the localhost check: the attempt timeline table overflowed its card after the two new columns, and the renewal card in the side column overflowed with long IDs.
-- Open follow-up: a skipped discount is not written to the activity log (only to the attempt and the operational log).
+- Decision (2026-12-12): a skipped discount is not written to the activity log. It stays visible on the attempt (`notification_error`) and in the operational log, and the docs say so.
 
 ## Verification & Testing
 
