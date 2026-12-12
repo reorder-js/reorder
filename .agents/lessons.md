@@ -80,3 +80,13 @@ It should be reviewed at the start of a session and updated after fixing any bug
 - **Rule**: Never assume `createOrUpdateOrderPaymentCollectionWorkflow` returns an array at runtime. Always unwrap its result using an array guard:
   `const raw = paymentCollections.result as PaymentCollectionDTO | PaymentCollectionDTO[] | undefined; const paymentCollection = Array.isArray(raw) ? raw[0] : raw;`
 - **Context**: In Medusa v2 (`@medusajs/core-flows`), `createOrUpdateOrderPaymentCollectionWorkflow` has two branches. When creating a new payment collection, it delegates to `createOrderPaymentCollectionWorkflow` (which returns an array). When updating an existing collection (e.g. during dunning retries or order updates), it calls `updatePaymentCollectionStep`, which delegates to `paymentModuleService.updatePaymentCollections(selector, data)`. Because `data` is a single object, `@medusajs/payment` returns a single `PaymentCollectionDTO` object rather than an array. Indexing with `[0]` on an object evaluates to `undefined`, causing dunning retries to fail before contacting the payment provider.
+
+### `plugin:db:generate` Emits Migrations for Unrelated Modules
+
+- **Rule**: After running `npx medusa plugin:db:generate`, review every generated file. Keep only the migrations and snapshot changes for the module you changed. Discard the rest (delete new migration files, `git restore` changed snapshots). Known drift as of 2026-12-11: `analytics` (the snapshot does not match the renamed module alias, so the generator tries to re-create `subscription_metrics_daily`) and `activity-log` (the snapshot predates the hand-written check-constraint migrations, so the generator re-emits the current event type list).
+- **Context**: The command regenerates every module in the plugin. Committing the unrelated output would add a migration that re-creates an existing analytics table and a no-op activity-log migration.
+
+### Node.js 25 Breaks Medusa CLI and Tests in This Repository
+
+- **Rule**: Use Node.js 22 LTS (the `engines` field allows `^20.19.0 || >=22.12.0`). On Node.js 25 the Medusa CLI and Jest fail at startup with `Cannot read properties of undefined (reading 'prototype')` in `buffer-equal-constant-time`. Node.js 25 also no longer bundles Corepack, which this repository needs for `yarn@4.4.1`.
+- **Context**: Node.js 25 removed `buffer.SlowBuffer`, which `buffer-equal-constant-time` (pulled in through `jwa@1.4.1`) patches at load time. A temporary workaround is `NODE_OPTIONS="--require <file>"` with a file that sets `require("buffer").SlowBuffer = require("buffer").Buffer`, but do not commit it.
