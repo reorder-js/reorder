@@ -201,9 +201,16 @@ The A5 precheck cannot use a public API. Options considered:
 - [x] Plan offer create and edit forms share a `DunningDiscountFields` section, including the note about the email notification provider. The dunning detail page gets a "Dunning discount" section, two attempt columns (charged amount, discount and notification status), and a "Retry now with discount" action, hidden once a case has a discount. The activity log filters were already updated in Phase 1.
 - Not run: the Playwright E2E suite (it needs a running backend). The plan creation E2E test exercises the form that gained the new section.
 
-### Phase 4: Tests & docs
-- [ ] Integration tests (see below).
-- [ ] Update `docs/architecture/dunning.md`, `docs/api/admin-dunning.md`, `docs/architecture/plan-offers.md`, `docs/api/admin-plan-offers.md`, `docs/testing/dunning.md`, and `docs/admin/dunning.md`.
+### Phase 4: Tests & docs — done 2026-12-12
+- [x] Integration tests in a new `integration-tests/http/dunning-discounts.spec.ts` (11 tests) plus a `rules.dunning_discount` test in `plan-offers-routes.spec.ts`. A separate file keeps the discount scenarios together; `dunning-workflows.spec.ts` and `dunning-routes.spec.ts` are unchanged.
+- [x] Update `docs/architecture/dunning.md`, `docs/api/admin-dunning.md`, `docs/architecture/plan-offers.md`, `docs/api/admin-plan-offers.md`, `docs/testing/dunning.md`, and `docs/admin/dunning.md`, plus `docs/admin/plan-offers.md` and `docs/architecture/activity-log.md`.
+- Implementation notes:
+  - The tests create real renewal orders, so credit lines and order totals are real; payment collection and session creation are mocked like in the other dunning workflow tests.
+  - Instead of a test notification provider module, the applied path spies on `createNotifications`. The spy records the order total at send time, which proves the email goes out before the credit line. The skipped path uses the real Notification Module, which has no `email` provider in the test environment.
+  - Workflow errors reject with a serialized error object, not an `Error` instance, so tests assert `rejects.toMatchObject({ message })` instead of `rejects.toThrow`.
+  - Manual localhost check: with Medusa's `local` notification provider on the `email` channel, a manual 50% discount charged 15 instead of 30, logged the email, and wrote `dunning.discount_applied`.
+  - Fixed during the localhost check: the attempt timeline table overflowed its card after the two new columns, and the renewal card in the side column overflowed with long IDs.
+- Open follow-up: a skipped discount is not written to the activity log (only to the attempt and the operational log).
 
 ## Verification & Testing
 

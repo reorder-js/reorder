@@ -90,3 +90,13 @@ It should be reviewed at the start of a session and updated after fixing any bug
 
 - **Rule**: Use Node.js 22 LTS (the `engines` field allows `^20.19.0 || >=22.12.0`). On Node.js 25 the Medusa CLI and Jest fail at startup with `Cannot read properties of undefined (reading 'prototype')` in `buffer-equal-constant-time`. Node.js 25 also no longer bundles Corepack, which this repository needs for `yarn@4.4.1`.
 - **Context**: Node.js 25 removed `buffer.SlowBuffer`, which `buffer-equal-constant-time` (pulled in through `jwa@1.4.1`) patches at load time. A temporary workaround is `NODE_OPTIONS="--require <file>"` with a file that sets `require("buffer").SlowBuffer = require("buffer").Buffer`, but do not commit it.
+
+### Workflow Errors Reject With a Plain Object in Integration Tests
+
+- **Rule**: To assert that `someWorkflow(container).run(...)` fails, use `await expect(promise).rejects.toMatchObject({ message: expect.stringMatching(/.../) })`, not `rejects.toThrow(...)`.
+- **Context**: Medusa's workflow engine rejects with a serialized error object, not an `Error` instance. `rejects.toThrow` then reports "Received function did not throw" even though the step threw the expected `MedusaError`, which looks like a missing guard in the business logic.
+
+### Spying on Medusa Module Service Methods
+
+- **Rule**: When asserting the arguments of a spied module service method (for example `createNotifications`), read `spy.mock.calls[0][0]` instead of using `toHaveBeenCalledWith(payload)`.
+- **Context**: Module service methods receive a second, framework-injected `MedusaContext` argument, so `toHaveBeenCalledWith` with only the payload never matches.

@@ -137,6 +137,7 @@ The detail page currently renders:
 - `Case overview`
 - `Payment summary`
 - `Retry schedule`
+- `Dunning discount`
 - `Subscription summary`
 - `Renewal summary`
 - `Order / payment summary`
@@ -146,7 +147,18 @@ The detail page currently renders:
 These sections are read-oriented and designed for quick operator inspection.
 
 Layout:
-- the left column contains `Case overview`, `Payment summary`, `Retry schedule`, `Attempt timeline`, and `Technical metadata`
+- the left column contains `Case overview`, `Payment summary`, `Retry schedule`, `Dunning discount`, `Attempt timeline`, and `Technical metadata`
+- the `Attempt timeline` table scrolls horizontally when it is wider than its card
+
+### Dunning Discount Section
+
+When the case has a dunning discount, the section shows the percentage and amount, the source (automatic final attempt or manual), when it was applied, and the order credit line ID.
+
+Without a discount, the section says whether the effective plan offer applies an automatic discount on the final scheduled retry, and with which percentage.
+
+The `Attempt timeline` adds two columns:
+- `Charged`: the amount the attempt tried to charge, in the order currency
+- `Discount`: `Applied` with the email time when the attempt applied the discount, or `Skipped` with the notification error when the discount email could not be sent
 - the right column contains `Subscription summary`, `Renewal summary`, and `Order / payment summary` as linked Medusa-style cards where linked records exist
 
 ## 3. Detail Actions
@@ -155,6 +167,7 @@ Layout:
 
 The detail page action menu includes:
 - `Retry now`
+- `Retry now with discount`
 - `Mark recovered`
 - `Mark unrecovered`
 - `Edit retry schedule`
@@ -165,6 +178,8 @@ Current action rules in the UI:
 
 - `Retry now`
   Available for active retryable cases and blocked for terminal or in-flight states.
+- `Retry now with discount`
+  Same availability as `Retry now`, and hidden once the case has a dunning discount.
 - `Mark recovered`
   Available for active non-terminal cases and blocked while retry is in flight.
 - `Mark unrecovered`
@@ -188,6 +203,18 @@ Purpose:
 Behavior:
 - the action opens a confirm prompt before mutation
 - the action is disabled while the mutation is pending
+
+### Retry Now With Discount
+
+Purpose:
+- retry payment immediately with a one-time dunning discount
+
+Behavior:
+- the action opens a Drawer with an optional `reason` and a required discount percentage, pre-filled from the effective plan offer's dunning discount when one is set
+- the percentage must be an integer from 1 to 99
+- a confirm prompt states the percentage before the mutation
+- the request sends `discount: { percentage }` to `retry-now`
+- if the customer email cannot be sent, the backend skips the discount and charges the full amount; the attempt timeline shows the reason
 
 ### Mark Recovered Confirmation
 

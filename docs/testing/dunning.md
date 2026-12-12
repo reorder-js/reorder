@@ -53,6 +53,7 @@ Current files:
 - [dunning-workflows.spec.ts](../../integration-tests/http/dunning-workflows.spec.ts)
 - [dunning-routes.spec.ts](../../integration-tests/http/dunning-routes.spec.ts)
 - [dunning-smoke.spec.ts](../../integration-tests/http/dunning-smoke.spec.ts)
+- [dunning-discounts.spec.ts](../../integration-tests/http/dunning-discounts.spec.ts)
 
 This layer is the main protection for the implemented dunning behavior.
 
@@ -93,6 +94,27 @@ Covered through integration tests:
 - retry-schedule override
 - dunning read-model query helpers
 
+### Dunning Discount Coverage
+
+The file [dunning-discounts.spec.ts](../../integration-tests/http/dunning-discounts.spec.ts) covers dunning discounts end to end. It creates real renewal orders, so credit lines and order totals are real. Payment collection and payment session creation are mocked, as in the other dunning workflow tests.
+
+The default test environment has no `email` notification provider. Tests of the applied path spy on `createNotifications`; the skipped path uses the real Notification Module, which throws.
+
+Covered behavior:
+- the offer discount applies on the final scheduled attempt: the email is sent while the order still shows the full amount, then the credit line lowers the total, the reduced amount is charged, and a `dunning.discount_applied` activity log event is written and filterable through `GET /admin/subscription-logs`
+- a non-final scheduled attempt charges full price
+- a disabled offer discount charges full price on the final attempt
+- a manual retry without `discount` charges full price on the final attempt
+- a manual `discount` applies on a non-final attempt, with a `user` actor in the activity log
+- a second discount on the same case is rejected with a conflict
+- without an `email` provider the discount is skipped, the full amount is charged, and `notification_error` is stored
+- when the discounted charge fails, the credit line stays, the final attempt applies no second discount, and the case closes `unrecovered`
+- stacking: base 100, existing discount 10, dunning discount 50% charges 40
+- the cap: the credit never takes the amount due to zero
+- `retry-now` rejects invalid `discount.percentage` values
+
+The `rules.dunning_discount` validation on plan offers is covered in [plan-offers-routes.spec.ts](../../integration-tests/http/plan-offers-routes.spec.ts).
+
 Current payment classification assumptions:
 - `insufficient_funds`, `generic_decline`, and `do_not_honor` are retryable and should reschedule the case
 - `requires_more`, missing payment method, and expired payment details are terminal and should close the case as `unrecovered`
@@ -102,7 +124,7 @@ Current payment classification assumptions:
 Covered through HTTP integration tests:
 - `GET /admin/dunning`
 - `GET /admin/dunning/:id`
-- `POST /admin/dunning/:id/retry-now`
+- `POST /admin/dunning/:id/retry-now`, including `discount` validation
 - `POST /admin/dunning/:id/mark-recovered`
 - `POST /admin/dunning/:id/mark-unrecovered`
 - `POST /admin/dunning/:id/retry-schedule`

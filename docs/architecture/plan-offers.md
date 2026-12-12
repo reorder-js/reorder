@@ -73,6 +73,8 @@ Core fields include:
 - `rules`
 - `metadata`
 
+`rules` is a JSON object with `minimum_cycles`, `trial_enabled`, `trial_days`, `stacking_policy`, and `dunning_discount`. `dunning_discount` is `{ enabled, percentage }` or `null`; it is disabled by default. When enabled, the dunning retry workflow applies `percentage` (integer 1–99) of the base price on the final scheduled retry attempt. See [Dunning Architecture](./dunning.md#dunning-discounts).
+
 ### Scope Model
 
 The model supports two targeting scopes:
@@ -253,6 +255,7 @@ Business validation includes:
 - discounts only for allowed frequencies
 - discount value range checks
 - trial rule consistency
+- dunning discount consistency: `percentage` is `null` when disabled and an integer 1–99 when enabled
 
 Current gap:
 - `Plans & Offers` mutations do not emit audit events yet and are not visible in `Activity Log`.

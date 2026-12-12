@@ -74,6 +74,13 @@ Supported stacking policies:
 - `disallow_all`
 - `disallow_subscription_discounts`
 
+Dunning discount (`rules.dunning_discount`):
+- `null` or omitted: disabled (the default)
+- `{ "enabled": false, "percentage": null }`: disabled
+- `{ "enabled": true, "percentage": 50 }`: the final scheduled dunning retry applies 50% of the base price; `percentage` is an integer 1–99
+
+The discount only applies when the Medusa backend has a notification provider for the `email` channel. See [Dunning Architecture](../architecture/dunning.md#dunning-discounts).
+
 ## 1. List Plan Offers
 
 ### Endpoint
@@ -287,7 +294,8 @@ Shape:
       "minimum_cycles": 1,
       "trial_enabled": false,
       "trial_days": null,
-      "stacking_policy": "allowed"
+      "stacking_policy": "allowed",
+      "dunning_discount": null
     },
     "metadata": {
       "source": "admin"
@@ -345,7 +353,11 @@ This endpoint currently behaves as a create-or-upsert mutation:
     "minimum_cycles": 1,
     "trial_enabled": false,
     "trial_days": null,
-    "stacking_policy": "allowed"
+    "stacking_policy": "allowed",
+    "dunning_discount": {
+      "enabled": true,
+      "percentage": 50
+    }
   },
   "metadata": {
     "source": "admin"
@@ -365,6 +377,7 @@ This endpoint currently behaves as a create-or-upsert mutation:
 - `allowed_frequencies` must contain at least one positive integer cadence.
 - `discounts` are optional.
 - `rules` are optional.
+- `rules.dunning_discount` is optional; see [Rule Values](#rule-values).
 - `metadata` is optional.
 
 ### Success Response
@@ -540,6 +553,9 @@ The `Plans & Offers` API enforces several domain rules beyond basic request vali
 
 - if `trial_enabled` is `false`, `trial_days` must be `null`
 - if `trial_enabled` is `true`, `trial_days` is required and must be a positive integer
+- if `dunning_discount.enabled` is `false`, `dunning_discount.percentage` must be `null`
+- if `dunning_discount.enabled` is `true`, `dunning_discount.percentage` is required and must be an integer from 1 to 99
+- `rules_summary` includes `Dunning discount <percentage>%` when the dunning discount is enabled
 
 ### Read Model Rules
 
