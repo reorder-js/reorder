@@ -177,12 +177,23 @@ The A5 precheck cannot use a public API. Options considered:
 - [x] Add the discount fields to `dunning_case` and `dunning_attempt` and generate the dunning migration (`Migration20261211194352`).
 - [x] Add `dunning.discount_applied` to `ActivityLogEventType` with the check-constraint migration (`Migration20261211200000`) and both Admin activity-log filter lists.
 
-### Phase 2: Workflow
-- [ ] Add `resolveDunningDiscountStep`.
-- [ ] Add `applyDunningDiscountCreditLineStep`.
-- [ ] Change the payment execution to charge the outstanding amount and persist `charged_amount`.
-- [ ] Add `notifyDunningDiscountStep` (before the credit line) and the activity log event.
-- [ ] Extend the scheduler summary metrics.
+### Phase 2: Workflow — done 2026-12-12
+- [x] Decision logic (`decideDunningDiscount`, `assertValidManualDunningDiscount`).
+- [x] Notification-first application with credit line (`applyDunningDiscount`).
+- [x] Persist `charged_amount` on every attempt that reaches the charge.
+- [x] `dunning.discount_applied` activity log event, written by the workflow through `when()` only when a discount was applied.
+- [x] Scheduler summary metrics `recovered_with_discount_count` and `recovered_amount`.
+
+#### Phase 2 implementation notes (deviations from the plan above)
+
+- **Helpers instead of separate workflow steps.** `run-dunning-retry` runs the whole retry (validation, state transition, attempt record, payment, outcome transitions) inside a single step, `runDunningRetryStep`. Splitting it into steps would be a refactor of unrelated logic, so the discount logic lives in `src/workflows/steps/dunning-discount.ts` and is called from that step right before the payment. The pure functions (`decideDunningDiscount`, `calculateDunningDiscountAmount`) contain no I/O.
+- **Ordering inside the step.** A manual request is validated right after `validateRetryableCase`, before the case moves to `retrying`. The discount is applied after the attempt record is created and before `executePaymentRetry`.
+- **Skipped discount.** When the notification fails, the attempt stores `notification_error`, a structured `dunning.discount` log line with `outcome: "blocked"` is written, and the attempt continues at full price.
+- **Credit line failure after a sent notification.** The error propagates and the attempt is blocked through the existing error path, so the customer is never charged full price after being told about a discount.
+- **Amount cap.** The discount is capped at 99% of the current order total.
+- **Metrics.** `recovered_amount` sums charged amounts across currencies. It is an operational log metric, not a reporting KPI.
+- **Activity log.** `dunning.discount_applied` is the first dunning event type that a workflow actually writes. The other documented dunning event types (`dunning.started`, `dunning.retry_executed`, `dunning.recovered`, `dunning.unrecovered`, `dunning.retry_schedule_updated`) have no emitter in `src/` today. That is a pre-existing mismatch with `docs/architecture/activity-log.md` and out of scope here.
+- **Not yet exercised by a test.** The default test environment has no `email` notification provider, so with D1-a every discount is skipped there. Phase 4 needs a test notification provider for the `email` channel to cover the applied path.
 
 ### Phase 3: Admin API & UI
 - [ ] Extend the `retry-now` validator and route, and the dunning detail DTO.

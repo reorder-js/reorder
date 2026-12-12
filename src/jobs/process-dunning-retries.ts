@@ -71,6 +71,8 @@ async function processCase(
       outcome: result.outcome,
       attempt_no: result.attempt_no,
       time_to_recover_ms: result.time_to_recover_ms ?? null,
+      charged_amount: result.charged_amount,
+      discount_applied: Boolean(result.discount),
     }
   } catch (error) {
     const message = getDunningErrorMessage(error)
@@ -117,6 +119,8 @@ async function processCase(
           : ("failed" as const),
       attempt_no: dunningCase.attempt_count + 1,
       time_to_recover_ms: null,
+      charged_amount: null,
+      discount_applied: false,
     }
   }
 }
@@ -148,6 +152,8 @@ async function runJob(container: MedusaContainer) {
     let attemptTotal = 0
     let recoveredTtrTotal = 0
     let recoveredTtrCount = 0
+    let recoveredWithDiscount = 0
+    let recoveredAmount = 0
 
     while (true) {
       const result = await listDueDunningCasesForProcessing(container, {
@@ -199,6 +205,10 @@ async function runJob(container: MedusaContainer) {
 
         if (outcome === "recovered") {
           recovered += 1
+          recoveredAmount += result.charged_amount ?? 0
+          if (result.discount_applied) {
+            recoveredWithDiscount += 1
+          }
           if (typeof result.time_to_recover_ms === "number") {
             recoveredTtrTotal += result.time_to_recover_ms
             recoveredTtrCount += 1
@@ -227,6 +237,8 @@ async function runJob(container: MedusaContainer) {
       scanned_count: scanned,
       processed_count: processed,
       recovered_count: recovered,
+      recovered_with_discount_count: recoveredWithDiscount,
+      recovered_amount: Math.round(recoveredAmount * 100) / 100,
       rescheduled_count: rescheduled,
       unrecovered_count: unrecovered,
       failure_count: failed,
