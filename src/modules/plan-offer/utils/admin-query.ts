@@ -176,6 +176,7 @@ function mapRules(rules: PlanOfferRules | null): PlanOfferAdminRules | null {
     trial_enabled: rules.trial_enabled,
     trial_days: rules.trial_days,
     stacking_policy: rules.stacking_policy,
+    dunning_discount: rules.dunning_discount ?? null,
   }
 }
 
@@ -204,6 +205,10 @@ function getRulesSummary(rules: PlanOfferRules | null) {
     case "disallow_subscription_discounts":
       parts.push("No subscription discount stacking")
       break
+  }
+
+  if (rules.dunning_discount?.enabled && rules.dunning_discount.percentage) {
+    parts.push(`Dunning discount ${rules.dunning_discount.percentage}%`)
   }
 
   return parts.length ? parts.join(" · ") : null

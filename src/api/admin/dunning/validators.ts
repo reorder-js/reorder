@@ -1,5 +1,9 @@
 import { createFindParams } from "@medusajs/medusa/api/utils/validators"
 import { z } from "@medusajs/framework/zod"
+import {
+  PLAN_OFFER_DUNNING_DISCOUNT_MAX_PERCENTAGE,
+  PLAN_OFFER_DUNNING_DISCOUNT_MIN_PERCENTAGE,
+} from "../../../modules/plan-offer/types"
 
 const optionalIsoDateTime = z.string().datetime().optional()
 
@@ -73,6 +77,16 @@ export type GetAdminDunningCaseSchemaType = z.infer<
 
 export const PostAdminRetryNowDunningSchema = z.object({
   reason: z.string().trim().min(1).max(500).optional(),
+  discount: z
+    .object({
+      percentage: z
+        .number()
+        .int()
+        .min(PLAN_OFFER_DUNNING_DISCOUNT_MIN_PERCENTAGE)
+        .max(PLAN_OFFER_DUNNING_DISCOUNT_MAX_PERCENTAGE),
+    })
+    .optional()
+    .nullable(),
 })
 
 export type PostAdminRetryNowDunningSchemaType = z.infer<

@@ -47,6 +47,10 @@ export type PlanOfferAdminRules = {
   trial_enabled: boolean
   trial_days: number | null
   stacking_policy: "allowed" | "disallow_all" | "disallow_subscription_discounts"
+  dunning_discount: {
+    enabled: boolean
+    percentage: number | null
+  } | null
 }
 
 export type PlanOfferAdminEffectiveConfigSummary = {

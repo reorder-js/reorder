@@ -27,6 +27,15 @@ import {
   adminPlanOffersQueryKeys,
   useAdminPlanOfferDetailQuery,
 } from "../data-loading"
+import {
+  DunningDiscountFields,
+  dunningDiscountFormDefaults,
+  dunningDiscountFormFields,
+  fromDunningDiscountRules,
+  parseNullablePercentage,
+  refineDunningDiscountForm,
+  toDunningDiscountPayload,
+} from "./dunning-discount-fields"
 
 const frequencyRowSchema = z.object({
   interval: z.enum(PlanOfferFrequencyInterval),
@@ -49,8 +58,11 @@ const editPlanOfferSchema = z
       "disallow_subscription_discounts",
     ]),
     frequency_rows: z.array(frequencyRowSchema).min(1),
+    ...dunningDiscountFormFields,
   })
   .superRefine((values, ctx) => {
+    refineDunningDiscountForm(values, ctx)
+
     const seen = new Set<string>()
 
     values.frequency_rows.forEach((row, index) => {
@@ -126,6 +138,7 @@ export const EditPlanOfferDrawer = ({
       trial_enabled: false,
       trial_days: null,
       stacking_policy: "allowed",
+      ...dunningDiscountFormDefaults,
       frequency_rows: [],
     },
   })
@@ -167,6 +180,7 @@ export const EditPlanOfferDrawer = ({
         ? detail.rules?.trial_days ?? null
         : null,
       stacking_policy: detail.rules?.stacking_policy ?? "allowed",
+      ...fromDunningDiscountRules(detail.rules),
       frequency_rows: nextRows,
     })
     replace(nextRows)
@@ -238,6 +252,7 @@ export const EditPlanOfferDrawer = ({
         trial_enabled: values.trial_enabled,
         trial_days: values.trial_enabled ? values.trial_days : null,
         stacking_policy: values.stacking_policy,
+        dunning_discount: toDunningDiscountPayload(values),
       },
     })
   })
@@ -264,6 +279,7 @@ export const EditPlanOfferDrawer = ({
 
   const detail = data?.plan_offer
   const trialEnabled = form.watch("trial_enabled")
+  const dunningDiscountEnabled = form.watch("dunning_discount_enabled")
 
   useEffect(() => {
     if (trialEnabled) {
@@ -526,6 +542,29 @@ export const EditPlanOfferDrawer = ({
                         />
                       </div>
                     </div>
+
+                    <DunningDiscountFields
+                      enabled={dunningDiscountEnabled}
+                      onEnabledChange={(checked) => {
+                        form.setValue("dunning_discount_enabled", checked, {
+                          shouldDirty: true,
+                        })
+
+                        if (!checked) {
+                          form.setValue("dunning_discount_percentage", null, {
+                            shouldValidate: true,
+                            shouldDirty: true,
+                          })
+                        }
+                      }}
+                      percentageInputProps={form.register(
+                        "dunning_discount_percentage",
+                        { setValueAs: parseNullablePercentage }
+                      )}
+                      percentageError={
+                        form.formState.errors.dunning_discount_percentage?.message
+                      }
+                    />
                   </div>
 
                   <div className="grid gap-4">

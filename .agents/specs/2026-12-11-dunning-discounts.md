@@ -195,10 +195,11 @@ The A5 precheck cannot use a public API. Options considered:
 - **Activity log.** `dunning.discount_applied` is the first dunning event type that a workflow actually writes. The other documented dunning event types (`dunning.started`, `dunning.retry_executed`, `dunning.recovered`, `dunning.unrecovered`, `dunning.retry_schedule_updated`) have no emitter in `src/` today. That is a pre-existing mismatch with `docs/architecture/activity-log.md` and out of scope here.
 - **Not yet exercised by a test.** The default test environment has no `email` notification provider, so with D1-a every discount is skipped there. Phase 4 needs a test notification provider for the `email` channel to cover the applied path.
 
-### Phase 3: Admin API & UI
-- [ ] Extend the `retry-now` validator and route, and the dunning detail DTO.
-- [ ] Extend the plan offer Admin routes.
-- [ ] Update the plan offer form, the dunning detail page and the activity log filters.
+### Phase 3: Admin API & UI — done 2026-12-12
+- [x] Extend the `retry-now` validator and route (`discount: { percentage }`, integer 1–99), and the dunning detail DTO (`discount`, `offer_dunning_discount`, per-attempt `charged_amount`, `discount_applied`, `customer_notified_at`, `notification_error`, and `order.currency_code`).
+- [x] Extend the plan offer Admin read model with `rules.dunning_discount` and add it to the rules summary.
+- [x] Plan offer create and edit forms share a `DunningDiscountFields` section, including the note about the email notification provider. The dunning detail page gets a "Dunning discount" section, two attempt columns (charged amount, discount and notification status), and a "Retry now with discount" action, hidden once a case has a discount. The activity log filters were already updated in Phase 1.
+- Not run: the Playwright E2E suite (it needs a running backend). The plan creation E2E test exercises the form that gained the new section.
 
 ### Phase 4: Tests & docs
 - [ ] Integration tests (see below).

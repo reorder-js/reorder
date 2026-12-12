@@ -6,13 +6,16 @@ import {
   DunningCaseAdminListResponse,
   DunningCaseAdminDetail,
   DunningCaseAdminDetailResponse,
+  DunningCaseAdminDiscount,
   DunningCaseAdminStatus,
 } from "../../../admin/types/dunning"
 import {
   DunningAttemptStatus,
   DunningCaseStatus,
+  DunningDiscountSource,
   type DunningRetrySchedule,
 } from "../types"
+import { resolveProductSubscriptionConfig } from "../../plan-offer/utils/effective-config"
 import { dunningErrors } from "./errors"
 
 type DunningCaseRecord = {
@@ -31,6 +34,11 @@ type DunningCaseRecord = {
   recovered_at: string | null
   closed_at: string | null
   recovery_reason: string | null
+  discount_applied_at?: string | null
+  discount_percentage?: number | null
+  discount_amount?: number | string | null
+  discount_source?: DunningDiscountSource | null
+  discount_credit_line_id?: string | null
   metadata: Record<string, unknown> | null
   created_at: string
   updated_at: string
@@ -46,12 +54,18 @@ type DunningAttemptRecord = {
   error_code: string | null
   error_message: string | null
   payment_reference: string | null
+  charged_amount?: number | string | null
+  discount_applied?: boolean | null
+  customer_notified_at?: string | null
+  notification_error?: string | null
   metadata: Record<string, unknown> | null
 }
 
 type SubscriptionRecord = {
   id: string
   reference: string
+  product_id?: string
+  variant_id?: string | null
   status: "active" | "paused" | "cancelled" | "past_due"
   customer_snapshot: {
     full_name?: string | null
@@ -77,6 +91,7 @@ type OrderRecord = {
   id: string
   display_id: number | string
   status: string
+  currency_code?: string | null
 }
 
 export type ListAdminDunningCasesInput = {
@@ -128,6 +143,11 @@ const detailFields = [
   "recovered_at",
   "closed_at",
   "recovery_reason",
+  "discount_applied_at",
+  "discount_percentage",
+  "discount_amount",
+  "discount_source",
+  "discount_credit_line_id",
   "metadata",
   "created_at",
   "updated_at",
@@ -143,6 +163,10 @@ const attemptFields = [
   "error_code",
   "error_message",
   "payment_reference",
+  "charged_amount",
+  "discount_applied",
+  "customer_notified_at",
+  "notification_error",
   "metadata",
 ] as const
 
@@ -233,6 +257,7 @@ function mapListItem(
           order_id: order.id,
           display_id: order.display_id,
           status: order.status,
+          currency_code: order.currency_code ?? null,
         }
       : null,
     attempt_count: record.attempt_count,
@@ -378,7 +403,7 @@ async function getOrderMap(container: MedusaContainer, orderIds: string[]) {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const { data } = await query.graph({
     entity: "order",
-    fields: ["id", "display_id", "status"],
+    fields: ["id", "display_id", "status", "currency_code"],
     filters: {
       id: orderIds,
     },
@@ -678,6 +703,40 @@ export async function listAdminDunningCases(
   }
 }
 
+function toNullableNumber(value: number | string | null | undefined) {
+  if (value === null || value === undefined) {
+    return null
+  }
+
+  const parsed = Number(value)
+
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+function mapCaseDiscount(
+  dunningCase: DunningCaseRecord
+): DunningCaseAdminDiscount | null {
+  const amount = toNullableNumber(dunningCase.discount_amount)
+
+  if (
+    !dunningCase.discount_applied_at ||
+    dunningCase.discount_percentage === null ||
+    dunningCase.discount_percentage === undefined ||
+    amount === null ||
+    !dunningCase.discount_source
+  ) {
+    return null
+  }
+
+  return {
+    percentage: dunningCase.discount_percentage,
+    amount,
+    source: dunningCase.discount_source,
+    applied_at: dunningCase.discount_applied_at,
+    credit_line_id: dunningCase.discount_credit_line_id ?? null,
+  }
+}
+
 export async function getAdminDunningDetail(
   container: MedusaContainer,
   id: string
@@ -712,6 +771,8 @@ export async function getAdminDunningDetail(
         fields: [
           "id",
           "reference",
+          "product_id",
+          "variant_id",
           "status",
           "customer_snapshot",
           "product_snapshot",
@@ -750,7 +811,7 @@ export async function getAdminDunningDetail(
   if (dunningCase.renewal_order_id) {
     const { data: ordersData } = await query.graph({
       entity: "order",
-      fields: ["id", "display_id", "status"],
+      fields: ["id", "display_id", "status", "currency_code"],
       filters: {
         id: [dunningCase.renewal_order_id],
       },
@@ -758,6 +819,15 @@ export async function getAdminDunningDetail(
 
     order = (ordersData as OrderRecord[])[0] ?? null
   }
+
+  const offerDunningDiscount = subscription.product_id
+    ? (
+        await resolveProductSubscriptionConfig(container, {
+          product_id: subscription.product_id,
+          variant_id: subscription.variant_id ?? null,
+        })
+      ).rules?.dunning_discount ?? null
+    : null
 
   const detail: DunningCaseAdminDetail = {
     id: dunningCase.id,
@@ -788,6 +858,7 @@ export async function getAdminDunningDetail(
           order_id: order.id,
           display_id: order.display_id,
           status: order.status,
+          currency_code: order.currency_code ?? null,
         }
       : null,
     attempt_count: dunningCase.attempt_count,
@@ -800,6 +871,8 @@ export async function getAdminDunningDetail(
     recovered_at: dunningCase.recovered_at,
     closed_at: dunningCase.closed_at,
     recovery_reason: dunningCase.recovery_reason,
+    discount: mapCaseDiscount(dunningCase),
+    offer_dunning_discount: offerDunningDiscount,
     attempts: attempts.map((attempt) => ({
       id: attempt.id,
       attempt_no: attempt.attempt_no,
@@ -809,6 +882,10 @@ export async function getAdminDunningDetail(
       error_code: attempt.error_code,
       error_message: attempt.error_message,
       payment_reference: attempt.payment_reference,
+      charged_amount: toNullableNumber(attempt.charged_amount),
+      discount_applied: Boolean(attempt.discount_applied),
+      customer_notified_at: attempt.customer_notified_at ?? null,
+      notification_error: attempt.notification_error ?? null,
       metadata: attempt.metadata,
     })),
     metadata: dunningCase.metadata,
