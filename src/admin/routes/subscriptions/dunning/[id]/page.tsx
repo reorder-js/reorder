@@ -672,90 +672,92 @@ const DunningDetailPage = () => {
             </div>
             <div className="px-6 py-4">
               {dunningCase.attempts.length ? (
-                <Table>
-                  <Table.Header>
-                    <Table.Row>
-                      <Table.HeaderCell>Attempt</Table.HeaderCell>
-                      <Table.HeaderCell>Status</Table.HeaderCell>
-                      <Table.HeaderCell>Started</Table.HeaderCell>
-                      <Table.HeaderCell>Finished</Table.HeaderCell>
-                      <Table.HeaderCell>Error</Table.HeaderCell>
-                      <Table.HeaderCell>Payment reference</Table.HeaderCell>
-                      <Table.HeaderCell>Charged</Table.HeaderCell>
-                      <Table.HeaderCell>Discount</Table.HeaderCell>
-                    </Table.Row>
-                  </Table.Header>
-                  <Table.Body>
-                    {dunningCase.attempts.map((attempt) => (
-                      <Table.Row key={attempt.id}>
-                        <Table.Cell>
-                          <Text size="small" leading="compact" weight="plus">
-                            #{attempt.attempt_no}
-                          </Text>
-                        </Table.Cell>
-                        <Table.Cell>
-                          <StatusBadge color={getAttemptStatusColor(attempt.status)}>
-                            {formatAttemptStatus(attempt.status)}
-                          </StatusBadge>
-                        </Table.Cell>
-                        <Table.Cell>{formatDateTime(attempt.started_at)}</Table.Cell>
-                        <Table.Cell>{formatDateTime(attempt.finished_at)}</Table.Cell>
-                        <Table.Cell>
-                          <div className="flex flex-col gap-y-0.5">
-                            <Text size="small" leading="compact">
-                              {attempt.error_code || "-"}
-                            </Text>
-                            <Text
-                              size="small"
-                              leading="compact"
-                              className="text-ui-fg-subtle"
-                            >
-                              {attempt.error_message || "No error message"}
-                            </Text>
-                          </div>
-                        </Table.Cell>
-                        <Table.Cell>{attempt.payment_reference || "-"}</Table.Cell>
-                        <Table.Cell>
-                          {attempt.charged_amount === null
-                            ? "-"
-                            : formatAmount(
-                                attempt.charged_amount,
-                                dunningCase.order?.currency_code ?? null
-                              )}
-                        </Table.Cell>
-                        <Table.Cell>
-                          <div className="flex flex-col gap-y-0.5">
-                            <Text size="small" leading="compact">
-                              {attempt.discount_applied
-                                ? "Applied"
-                                : attempt.notification_error
-                                  ? "Skipped"
-                                  : "-"}
-                            </Text>
-                            {attempt.customer_notified_at ? (
-                              <Text
-                                size="small"
-                                leading="compact"
-                                className="text-ui-fg-subtle"
-                              >
-                                Customer emailed {formatDateTime(attempt.customer_notified_at)}
-                              </Text>
-                            ) : null}
-                            {attempt.notification_error ? (
-                              <Text
-                                size="small"
-                                leading="compact"
-                                className="text-ui-fg-subtle"
-                              >
-                                {attempt.notification_error}
-                              </Text>
-                            ) : null}
-                          </div>
-                        </Table.Cell>
+                <div className="overflow-x-auto">
+                  <Table>
+                    <Table.Header>
+                      <Table.Row>
+                        <Table.HeaderCell>Attempt</Table.HeaderCell>
+                        <Table.HeaderCell>Status</Table.HeaderCell>
+                        <Table.HeaderCell>Started</Table.HeaderCell>
+                        <Table.HeaderCell>Finished</Table.HeaderCell>
+                        <Table.HeaderCell>Error</Table.HeaderCell>
+                        <Table.HeaderCell>Payment reference</Table.HeaderCell>
+                        <Table.HeaderCell>Charged</Table.HeaderCell>
+                        <Table.HeaderCell>Discount</Table.HeaderCell>
                       </Table.Row>
-                    ))}
-                  </Table.Body>
-                </Table>
+                    </Table.Header>
+                    <Table.Body>
+                      {dunningCase.attempts.map((attempt) => (
+                        <Table.Row key={attempt.id}>
+                          <Table.Cell>
+                            <Text size="small" leading="compact" weight="plus">
+                              #{attempt.attempt_no}
+                            </Text>
+                          </Table.Cell>
+                          <Table.Cell>
+                            <StatusBadge color={getAttemptStatusColor(attempt.status)}>
+                              {formatAttemptStatus(attempt.status)}
+                            </StatusBadge>
+                          </Table.Cell>
+                          <Table.Cell>{formatDateTime(attempt.started_at)}</Table.Cell>
+                          <Table.Cell>{formatDateTime(attempt.finished_at)}</Table.Cell>
+                          <Table.Cell>
+                            <div className="flex flex-col gap-y-0.5">
+                              <Text size="small" leading="compact">
+                                {attempt.error_code || "-"}
+                              </Text>
+                              <Text
+                                size="small"
+                                leading="compact"
+                                className="text-ui-fg-subtle"
+                              >
+                                {attempt.error_message || "No error message"}
+                              </Text>
+                            </div>
+                          </Table.Cell>
+                          <Table.Cell>{attempt.payment_reference || "-"}</Table.Cell>
+                          <Table.Cell>
+                            {attempt.charged_amount === null
+                              ? "-"
+                              : formatAmount(
+                                  attempt.charged_amount,
+                                  dunningCase.order?.currency_code ?? null
+                                )}
+                          </Table.Cell>
+                          <Table.Cell>
+                            <div className="flex flex-col gap-y-0.5">
+                              <Text size="small" leading="compact">
+                                {attempt.discount_applied
+                                  ? "Applied"
+                                  : attempt.notification_error
+                                    ? "Skipped"
+                                    : "-"}
+                              </Text>
+                              {attempt.customer_notified_at ? (
+                                <Text
+                                  size="small"
+                                  leading="compact"
+                                  className="text-ui-fg-subtle"
+                                >
+                                  Customer emailed {formatDateTime(attempt.customer_notified_at)}
+                                </Text>
+                              ) : null}
+                              {attempt.notification_error ? (
+                                <Text
+                                  size="small"
+                                  leading="compact"
+                                  className="text-ui-fg-subtle"
+                                >
+                                  {attempt.notification_error}
+                                </Text>
+                              ) : null}
+                            </div>
+                          </Table.Cell>
+                        </Table.Row>
+                      ))}
+                    </Table.Body>
+                  </Table>
+                </div>
               ) : (
                 <Text size="small" leading="compact" className="text-ui-fg-subtle">
                   No attempts have been recorded for this dunning case yet.
@@ -850,7 +852,7 @@ const DunningDetailPage = () => {
                 {dunningCase.renewal ? (
                   <Link
                     to={`/subscriptions/renewals/${dunningCase.renewal.renewal_cycle_id}`}
-                    className="outline-none focus-within:shadow-borders-interactive-with-focus rounded-md [&:hover>div]:bg-ui-bg-component-hover"
+                    className="min-w-0 outline-none focus-within:shadow-borders-interactive-with-focus rounded-md [&:hover>div]:bg-ui-bg-component-hover"
                   >
                     <div className="shadow-elevation-card-rest bg-ui-bg-component rounded-md px-4 py-2 transition-colors">
                       <div className="flex items-center gap-3">
@@ -859,8 +861,13 @@ const DunningDetailPage = () => {
                             REN
                           </Text>
                         </div>
-                        <div className="flex flex-1 flex-col">
-                          <Text size="small" leading="compact" weight="plus">
+                        <div className="flex min-w-0 flex-1 flex-col">
+                          <Text
+                            size="small"
+                            leading="compact"
+                            weight="plus"
+                            className="truncate"
+                          >
                             {dunningCase.renewal.renewal_cycle_id}
                           </Text>
                           <Text
