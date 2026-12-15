@@ -40,6 +40,7 @@ import {
   SubscriptionPendingUpdateData,
   SubscriptionStatus,
 } from "../../modules/subscription/types"
+import { getSubscriptionLockedPrice } from "../../modules/subscription/utils/locked-price"
 import {
   addSubscriptionCadence,
   getSubscriptionBillingDay,
@@ -389,8 +390,20 @@ function buildOrderItems(
     sourceItem.variant_title ??
     subscription.product_snapshot.variant_title
 
+  // A locked price belongs to the plan it was agreed for, so a plan change
+  // moves the subscription to the catalog price.
+  const lockedPrice = appliedPendingChanges
+    ? null
+    : getSubscriptionLockedPrice(subscription, cart.currency_code)
+
   return [
     {
+      ...(lockedPrice
+        ? {
+            unit_price: lockedPrice.unit_price,
+            is_tax_inclusive: lockedPrice.is_tax_inclusive,
+          }
+        : {}),
       title: sourceItem.title ?? variantTitle,
       quantity: sourceItem.quantity ?? 1,
       product_id: subscription.product_id,
@@ -783,6 +796,9 @@ export const processRenewalCycleStep = createStep(
         last_renewal_at: finishedAt,
         skip_next_cycle: false,
         pending_update_data: appliedPendingChanges ? null : subscription.pending_update_data,
+        ...(appliedPendingChanges && subscription.metadata?.locked_price
+          ? { metadata: { ...subscription.metadata, locked_price: null } }
+          : {}),
       })
 
       const updatedCycle = await renewalModule.updateRenewalCycles({

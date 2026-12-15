@@ -102,3 +102,13 @@ export {
   updateSubscriptionSettingsWorkflow,
   default as updateSubscriptionSettingsWorkflowDefault,
 } from "./update-subscription-settings"
+
+/**
+ * What an import may rely on in this version. A tool that writes
+ * `metadata.billing_anchor_day` or `metadata.locked_price` has to check this:
+ * an older version ignores both and bills another day or another amount.
+ */
+export const SUBSCRIPTION_IMPORT_FEATURES = {
+  billing_anchor_day: true,
+  locked_price: true,
+} as const

@@ -170,6 +170,13 @@ medusaIntegrationTestRunner({
             requested_at: new Date("2026-04-01T08:00:00.000Z").toISOString(),
             requested_by: "admin_smoke",
           },
+          metadata: {
+            locked_price: {
+              unit_price: 35,
+              currency_code: "usd",
+              is_tax_inclusive: true,
+            },
+          },
         } as any)
 
         const cycle = await createRenewalCycleSeed(container, {
@@ -200,6 +207,8 @@ medusaIntegrationTestRunner({
         )
         const updatedCycle = await renewalModule.retrieveRenewalCycle(cycle.id)
 
+        // The price was agreed for the plan the customer has just left.
+        expect(updatedSubscription.metadata?.locked_price).toBeNull()
         expect(updatedCycle.status).toEqual(RenewalCycleStatus.SUCCEEDED)
         expect(updatedCycle.approval_status).toEqual(
           RenewalApprovalStatus.APPROVED
