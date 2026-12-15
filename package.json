@@ -5,7 +5,8 @@
   "author": "Reorder (https://reorderjs.com)",
   "license": "MIT",
   "files": [
-    ".medusa/server"
+    ".medusa/server",
+    "!.medusa/server/scripts/**"
   ],
   "exports": {
     "./package.json": "./package.json",

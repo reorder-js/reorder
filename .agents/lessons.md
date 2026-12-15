@@ -105,3 +105,8 @@ It should be reviewed at the start of a session and updated after fixing any bug
 
 - **Rule**: Never advance a billing date with `setUTCMonth` or `setUTCFullYear` alone. Use `addSubscriptionCadence` with `getSubscriptionBillingDay`.
 - **Context**: JavaScript rolls an invalid day over into the next month, so 31 January plus one month became 3 March: February was never billed and the billing day moved for good. Clamping to the last day is not enough either, because the date then stays on the 28th.
+
+### Published Package Contents
+
+- **Rule**: `scripts/` must stay out of the npm package. `medusa plugin:build` compiles the whole TypeScript project, so `"files"` excludes `.medusa/server/scripts` explicitly. Check with `npm pack --dry-run` when adding a top-level folder.
+- **Context**: Versions up to 1.1.1 shipped `wipe-test-data`, which truncates orders and customers without asking.
