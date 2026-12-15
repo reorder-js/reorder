@@ -17,6 +17,7 @@ export const POST = async (
         ignore_schedule: true,
         triggered_by: req.auth_context.actor_id,
         reason: req.validatedBody.reason,
+        apply_discount: req.validatedBody.discount ?? null,
       },
     })
   } catch (error) {

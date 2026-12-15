@@ -261,6 +261,7 @@ The `Activity Log` should use a stable, explicit taxonomy grouped by domain pref
 - `dunning.recovered`
 - `dunning.unrecovered`
 - `dunning.retry_schedule_updated`
+- `dunning.discount_applied`: written by `run-dunning-retry` when a dunning discount is applied; `previous_state.amount_due` and `new_state.amount_due` hold the amount before and after the discount, and the actor is `scheduler` for the automatic discount or `user` for a manual one; a skipped discount writes no event
 
 ### Cancellation & Retention Events
 

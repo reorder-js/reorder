@@ -209,8 +209,11 @@ The rules area supports:
 - trial enabled / disabled
 - trial days
 - stacking policy
+- dunning discount: a toggle (off by default) and a percentage (integer 1–99) applied to the base price on the final scheduled dunning retry; a note explains that the customer is emailed before the discounted charge and that the discount is skipped without an `email` notification provider
 
 Client-side validation enforces rule consistency before submission.
+
+The create modal and the edit Drawer share the dunning discount section. The edit Drawer pre-fills it from the saved `rules.dunning_discount`.
 
 ### Modal Behavior
 

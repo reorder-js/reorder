@@ -6,6 +6,7 @@ import {
   PlanOfferFrequencyInterval,
   PlanOfferScope,
   PlanOfferStackingPolicy,
+  type PlanOfferDunningDiscount,
 } from "../../src/modules/plan-offer/types"
 import {
   createAdminAuthHeaders,
@@ -37,6 +38,7 @@ type PlanOfferSeedInput = {
     trial_enabled: boolean
     trial_days: number | null
     stacking_policy: PlanOfferStackingPolicy
+    dunning_discount?: PlanOfferDunningDiscount | null
   } | null
   metadata?: Record<string, unknown> | null
 }

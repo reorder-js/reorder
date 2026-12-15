@@ -215,7 +215,8 @@ Shape:
     "order": {
       "order_id": "order_123",
       "display_id": 1001,
-      "status": "pending"
+      "status": "pending",
+      "currency_code": "eur"
     },
     "attempt_count": 1,
     "max_attempts": 3,
@@ -232,6 +233,11 @@ Shape:
     "recovered_at": null,
     "closed_at": null,
     "recovery_reason": null,
+    "discount": null,
+    "offer_dunning_discount": {
+      "enabled": true,
+      "percentage": 50
+    },
     "attempts": [
       {
         "id": "da_123",
@@ -242,6 +248,10 @@ Shape:
         "error_code": "card_declined",
         "error_message": "Declined",
         "payment_reference": null,
+        "charged_amount": 30,
+        "discount_applied": false,
+        "customer_notified_at": null,
+        "notification_error": null,
         "metadata": null
       }
     ],
@@ -253,6 +263,11 @@ Shape:
   }
 }
 ```
+
+Dunning discount fields:
+- `discount` is `null` until a dunning discount is applied to the case. Once applied, it holds `percentage`, `amount`, `source` (`automatic_final_attempt` or `manual`), `applied_at`, and `credit_line_id`.
+- `offer_dunning_discount` is the effective plan offer's `rules.dunning_discount` for the subscription's product or variant, or `null` when no offer sets it. The Admin UI uses it to prefill the manual discount.
+- per attempt, `charged_amount` is the order total the attempt tried to charge, `discount_applied` marks the attempt that applied the discount, `customer_notified_at` is when the discount email was sent, and `notification_error` explains why a discount was skipped.
 
 ### Common Errors
 
@@ -278,11 +293,16 @@ Current runtime behavior:
 
 ```json
 {
-  "reason": "manual retry from admin"
+  "reason": "manual retry from admin",
+  "discount": {
+    "percentage": 50
+  }
 }
 ```
 
 `reason` is optional.
+
+`discount` is optional. When present, this attempt applies a dunning discount of `percentage` (integer 1–99) of the order's base price before charging, on any attempt. The customer is emailed first; if the email cannot be sent, the discount is skipped and the attempt charges the full amount (see `notification_error` on the attempt). Without `discount`, a manual retry charges the current order total and never applies the plan offer's automatic dunning discount.
 
 ### Success Response
 
@@ -293,10 +313,12 @@ Returns the refreshed `dunning_case` detail payload.
 
 ### Common Errors
 
+- `400 invalid_data`
+  `discount.percentage` is missing, not an integer, or outside 1–99.
 - `404 not_found`
   The case does not exist.
 - `409 conflict`
-  Retry is already processing, the case is terminal, or the transition is otherwise illegal.
+  Retry is already processing, the case is terminal, the transition is otherwise illegal, or the case already has a dunning discount and the request includes `discount`.
 
 ## 4. Mark Recovered
 

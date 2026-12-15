@@ -32,6 +32,8 @@ type DunningLogPayload = {
   scanned_count?: number
   processed_count?: number
   recovered_count?: number
+  recovered_with_discount_count?: number
+  recovered_amount?: number
   rescheduled_count?: number
   unrecovered_count?: number
   avg_attempts?: number

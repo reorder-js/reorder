@@ -38,13 +38,21 @@ import {
   DunningCaseAdminDetail,
   DunningCaseAdminDetailResponse,
   DunningCaseAdminStatus,
+  DunningDiscountAdminSource,
   MarkRecoveredDunningAdminRequest,
   MarkUnrecoveredDunningAdminRequest,
   RetryNowDunningAdminRequest,
   UpdateDunningRetryScheduleAdminRequest,
 } from "../../../../types/dunning"
 
-type ActionDrawerMode = "mark_recovered" | "mark_unrecovered" | "retry_schedule"
+type ActionDrawerMode =
+  | "mark_recovered"
+  | "mark_unrecovered"
+  | "retry_schedule"
+  | "retry_with_discount"
+
+const DUNNING_DISCOUNT_MIN_PERCENTAGE = 1
+const DUNNING_DISCOUNT_MAX_PERCENTAGE = 99
 
 const terminalStatuses = new Set<DunningCaseAdminStatus>([
   DunningCaseAdminStatus.RECOVERED,
@@ -61,6 +69,7 @@ const DunningDetailPage = () => {
   const [reason, setReason] = useState("")
   const [intervals, setIntervals] = useState("1440, 4320, 10080")
   const [maxAttempts, setMaxAttempts] = useState("3")
+  const [discountPercentage, setDiscountPercentage] = useState("")
   const [formError, setFormError] = useState<string | null>(null)
 
   const { data, isLoading, isError, error } = useAdminDunningDetailQuery(id)
@@ -196,6 +205,8 @@ const DunningDetailPage = () => {
   const canMarkRecovered = canRetryNow
   const canMarkUnrecovered = canRetryNow
   const canEditRetrySchedule = canRetryNow
+  // A case gets at most one dunning discount.
+  const canRetryWithDiscount = canRetryNow && !dunningCase?.discount
   const isActionPending =
     retryNowMutation.isPending ||
     markRecoveredMutation.isPending ||
@@ -223,6 +234,14 @@ const DunningDetailPage = () => {
     setActionDrawerMode(mode)
     setReason("")
     setFormError(null)
+
+    if (mode === "retry_with_discount") {
+      const offerPercentage = dunningCase?.offer_dunning_discount?.enabled
+        ? dunningCase.offer_dunning_discount.percentage
+        : null
+
+      setDiscountPercentage(offerPercentage ? String(offerPercentage) : "")
+    }
 
     setActionDrawerOpen(true)
   }
@@ -253,6 +272,40 @@ const DunningDetailPage = () => {
 
   const handleSubmitDrawer = async () => {
     const normalizedReason = normalizeOptionalString(reason)
+
+    if (actionDrawerMode === "retry_with_discount") {
+      const percentage = Number(discountPercentage)
+
+      if (
+        !Number.isInteger(percentage) ||
+        percentage < DUNNING_DISCOUNT_MIN_PERCENTAGE ||
+        percentage > DUNNING_DISCOUNT_MAX_PERCENTAGE
+      ) {
+        const message = `Discount percentage must be an integer between ${DUNNING_DISCOUNT_MIN_PERCENTAGE} and ${DUNNING_DISCOUNT_MAX_PERCENTAGE}`
+        setFormError(message)
+        toast.error(message)
+        return
+      }
+
+      const confirmed = await prompt({
+        title: `Retry with ${percentage}% discount?`,
+        description:
+          "The customer is emailed about the discount first, then the reduced amount is charged. If the email cannot be sent, the discount is skipped and the full amount is charged.",
+        confirmText: "Retry with discount",
+        cancelText: "Cancel",
+      })
+
+      if (!confirmed) {
+        return
+      }
+
+      await retryNowMutation.mutateAsync({
+        reason: normalizedReason,
+        discount: { percentage },
+      })
+      closeDrawer()
+      return
+    }
 
     if (actionDrawerMode === "mark_unrecovered" && !normalizedReason) {
       setFormError("Reason is required")
@@ -416,6 +469,16 @@ const DunningDetailPage = () => {
                     <span>{retryNowMutation.isPending ? "Retrying..." : "Retry now"}</span>
                   </DropdownMenu.Item>
                 ) : null}
+                {canRetryWithDiscount ? (
+                  <DropdownMenu.Item
+                    className="flex items-center gap-x-2"
+                    disabled={isActionPending}
+                    onClick={() => openDrawer("retry_with_discount")}
+                  >
+                    <TriangleRightMini className="text-ui-fg-subtle" />
+                    <span>Retry now with discount</span>
+                  </DropdownMenu.Item>
+                ) : null}
                 {canMarkRecovered ? (
                   <DropdownMenu.Item
                     className="flex items-center gap-x-2"
@@ -567,55 +630,134 @@ const DunningDetailPage = () => {
 
           <Container className="divide-y p-0">
             <div className="px-6 py-4">
+              <Heading level="h2">Dunning discount</Heading>
+            </div>
+            <div className="px-6 py-4">
+              {dunningCase.discount ? (
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <DetailRow
+                    label="Discount"
+                    value={`${dunningCase.discount.percentage}% (${formatAmount(
+                      dunningCase.discount.amount,
+                      dunningCase.order?.currency_code ?? null
+                    )})`}
+                  />
+                  <DetailRow
+                    label="Source"
+                    value={formatDiscountSource(dunningCase.discount.source)}
+                  />
+                  <DetailRow
+                    label="Applied"
+                    value={formatDateTime(dunningCase.discount.applied_at)}
+                  />
+                  <DetailRow
+                    label="Credit line"
+                    value={dunningCase.discount.credit_line_id || "-"}
+                    mono
+                  />
+                </div>
+              ) : (
+                <Text size="small" leading="compact" className="text-ui-fg-subtle">
+                  {dunningCase.offer_dunning_discount?.enabled
+                    ? `No discount applied yet. The plan offer applies ${dunningCase.offer_dunning_discount.percentage}% on the final scheduled retry.`
+                    : "No discount applied. The plan offer has no automatic dunning discount."}
+                </Text>
+              )}
+            </div>
+          </Container>
+
+          <Container className="divide-y p-0">
+            <div className="px-6 py-4">
               <Heading level="h2">Attempt timeline</Heading>
             </div>
             <div className="px-6 py-4">
               {dunningCase.attempts.length ? (
-                <Table>
-                  <Table.Header>
-                    <Table.Row>
-                      <Table.HeaderCell>Attempt</Table.HeaderCell>
-                      <Table.HeaderCell>Status</Table.HeaderCell>
-                      <Table.HeaderCell>Started</Table.HeaderCell>
-                      <Table.HeaderCell>Finished</Table.HeaderCell>
-                      <Table.HeaderCell>Error</Table.HeaderCell>
-                      <Table.HeaderCell>Payment reference</Table.HeaderCell>
-                    </Table.Row>
-                  </Table.Header>
-                  <Table.Body>
-                    {dunningCase.attempts.map((attempt) => (
-                      <Table.Row key={attempt.id}>
-                        <Table.Cell>
-                          <Text size="small" leading="compact" weight="plus">
-                            #{attempt.attempt_no}
-                          </Text>
-                        </Table.Cell>
-                        <Table.Cell>
-                          <StatusBadge color={getAttemptStatusColor(attempt.status)}>
-                            {formatAttemptStatus(attempt.status)}
-                          </StatusBadge>
-                        </Table.Cell>
-                        <Table.Cell>{formatDateTime(attempt.started_at)}</Table.Cell>
-                        <Table.Cell>{formatDateTime(attempt.finished_at)}</Table.Cell>
-                        <Table.Cell>
-                          <div className="flex flex-col gap-y-0.5">
-                            <Text size="small" leading="compact">
-                              {attempt.error_code || "-"}
-                            </Text>
-                            <Text
-                              size="small"
-                              leading="compact"
-                              className="text-ui-fg-subtle"
-                            >
-                              {attempt.error_message || "No error message"}
-                            </Text>
-                          </div>
-                        </Table.Cell>
-                        <Table.Cell>{attempt.payment_reference || "-"}</Table.Cell>
+                <div className="overflow-x-auto">
+                  <Table>
+                    <Table.Header>
+                      <Table.Row>
+                        <Table.HeaderCell>Attempt</Table.HeaderCell>
+                        <Table.HeaderCell>Status</Table.HeaderCell>
+                        <Table.HeaderCell>Started</Table.HeaderCell>
+                        <Table.HeaderCell>Finished</Table.HeaderCell>
+                        <Table.HeaderCell>Error</Table.HeaderCell>
+                        <Table.HeaderCell>Payment reference</Table.HeaderCell>
+                        <Table.HeaderCell>Charged</Table.HeaderCell>
+                        <Table.HeaderCell>Discount</Table.HeaderCell>
                       </Table.Row>
-                    ))}
-                  </Table.Body>
-                </Table>
+                    </Table.Header>
+                    <Table.Body>
+                      {dunningCase.attempts.map((attempt) => (
+                        <Table.Row key={attempt.id}>
+                          <Table.Cell>
+                            <Text size="small" leading="compact" weight="plus">
+                              #{attempt.attempt_no}
+                            </Text>
+                          </Table.Cell>
+                          <Table.Cell>
+                            <StatusBadge color={getAttemptStatusColor(attempt.status)}>
+                              {formatAttemptStatus(attempt.status)}
+                            </StatusBadge>
+                          </Table.Cell>
+                          <Table.Cell>{formatDateTime(attempt.started_at)}</Table.Cell>
+                          <Table.Cell>{formatDateTime(attempt.finished_at)}</Table.Cell>
+                          <Table.Cell>
+                            <div className="flex flex-col gap-y-0.5">
+                              <Text size="small" leading="compact">
+                                {attempt.error_code || "-"}
+                              </Text>
+                              <Text
+                                size="small"
+                                leading="compact"
+                                className="text-ui-fg-subtle"
+                              >
+                                {attempt.error_message || "No error message"}
+                              </Text>
+                            </div>
+                          </Table.Cell>
+                          <Table.Cell>{attempt.payment_reference || "-"}</Table.Cell>
+                          <Table.Cell>
+                            {attempt.charged_amount === null
+                              ? "-"
+                              : formatAmount(
+                                  attempt.charged_amount,
+                                  dunningCase.order?.currency_code ?? null
+                                )}
+                          </Table.Cell>
+                          <Table.Cell>
+                            <div className="flex flex-col gap-y-0.5">
+                              <Text size="small" leading="compact">
+                                {attempt.discount_applied
+                                  ? "Applied"
+                                  : attempt.notification_error
+                                    ? "Skipped"
+                                    : "-"}
+                              </Text>
+                              {attempt.customer_notified_at ? (
+                                <Text
+                                  size="small"
+                                  leading="compact"
+                                  className="text-ui-fg-subtle"
+                                >
+                                  Customer emailed {formatDateTime(attempt.customer_notified_at)}
+                                </Text>
+                              ) : null}
+                              {attempt.notification_error ? (
+                                <Text
+                                  size="small"
+                                  leading="compact"
+                                  className="text-ui-fg-subtle"
+                                >
+                                  {attempt.notification_error}
+                                </Text>
+                              ) : null}
+                            </div>
+                          </Table.Cell>
+                        </Table.Row>
+                      ))}
+                    </Table.Body>
+                  </Table>
+                </div>
               ) : (
                 <Text size="small" leading="compact" className="text-ui-fg-subtle">
                   No attempts have been recorded for this dunning case yet.
@@ -710,7 +852,7 @@ const DunningDetailPage = () => {
                 {dunningCase.renewal ? (
                   <Link
                     to={`/subscriptions/renewals/${dunningCase.renewal.renewal_cycle_id}`}
-                    className="outline-none focus-within:shadow-borders-interactive-with-focus rounded-md [&:hover>div]:bg-ui-bg-component-hover"
+                    className="min-w-0 outline-none focus-within:shadow-borders-interactive-with-focus rounded-md [&:hover>div]:bg-ui-bg-component-hover"
                   >
                     <div className="shadow-elevation-card-rest bg-ui-bg-component rounded-md px-4 py-2 transition-colors">
                       <div className="flex items-center gap-3">
@@ -719,8 +861,13 @@ const DunningDetailPage = () => {
                             REN
                           </Text>
                         </div>
-                        <div className="flex flex-1 flex-col">
-                          <Text size="small" leading="compact" weight="plus">
+                        <div className="flex min-w-0 flex-1 flex-col">
+                          <Text
+                            size="small"
+                            leading="compact"
+                            weight="plus"
+                            className="truncate"
+                          >
                             {dunningCase.renewal.renewal_cycle_id}
                           </Text>
                           <Text
@@ -821,6 +968,33 @@ const DunningDetailPage = () => {
                 Overriding the retry schedule updates future retry timing for this case.
               </Alert>
             ) : null}
+            {actionDrawerMode === "retry_with_discount" ? (
+              <>
+                <Alert variant="warning">
+                  The customer is emailed about the discount before the reduced
+                  amount is charged. If the email cannot be sent, the discount is
+                  skipped and the full amount is charged. A case can receive only
+                  one dunning discount.
+                </Alert>
+                <div className="flex flex-col gap-y-2">
+                  <Label htmlFor="dunning-discount-percentage">
+                    Discount percentage *
+                  </Label>
+                  <Input
+                    id="dunning-discount-percentage"
+                    type="number"
+                    min={DUNNING_DISCOUNT_MIN_PERCENTAGE}
+                    max={DUNNING_DISCOUNT_MAX_PERCENTAGE}
+                    step={1}
+                    value={discountPercentage}
+                    onChange={(event) => setDiscountPercentage(event.target.value)}
+                  />
+                  <Text size="small" leading="compact" className="text-ui-fg-subtle">
+                    Percentage of the base price, before subscription discounts.
+                  </Text>
+                </div>
+              </>
+            ) : null}
             {actionDrawerMode === "retry_schedule" ? (
               <>
                 <div className="flex flex-col gap-y-2">
@@ -855,7 +1029,9 @@ const DunningDetailPage = () => {
                 placeholder={
                   actionDrawerMode === "retry_schedule"
                     ? "Optional note about this retry policy override"
-                    : actionDrawerMode === "mark_recovered"
+                    : actionDrawerMode === "retry_with_discount"
+                      ? "Optional note about this discounted retry"
+                      : actionDrawerMode === "mark_recovered"
                       ? "Optional recovery note"
                       : "Required reason"
                 }
@@ -948,6 +1124,27 @@ function getDrawerTitle(mode: ActionDrawerMode) {
       return "Mark unrecovered"
     case "retry_schedule":
       return "Edit retry schedule"
+    case "retry_with_discount":
+      return "Retry now with discount"
+  }
+}
+
+function formatDiscountSource(source: DunningDiscountAdminSource) {
+  return source === "manual" ? "Manual (Admin)" : "Automatic (final attempt)"
+}
+
+function formatAmount(amount: number, currencyCode: string | null) {
+  if (!currencyCode) {
+    return String(amount)
+  }
+
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency: currencyCode.toUpperCase(),
+    }).format(amount)
+  } catch {
+    return `${amount} ${currencyCode.toUpperCase()}`
   }
 }
 
@@ -962,6 +1159,8 @@ function getDrawerSubmitLabel(
       return pending ? "Marking unrecovered..." : "Mark unrecovered"
     case "retry_schedule":
       return pending ? "Saving schedule..." : "Save schedule"
+    case "retry_with_discount":
+      return pending ? "Retrying..." : "Retry with discount"
   }
 }
 

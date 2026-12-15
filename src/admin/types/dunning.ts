@@ -35,6 +35,7 @@ export type DunningAdminOrderSummary = {
   order_id: string
   display_id: number | string
   status: string
+  currency_code: string | null
 }
 
 export type DunningRetryScheduleSummary = {
@@ -53,7 +54,26 @@ export type DunningAttemptAdminRecord = {
   error_code: string | null
   error_message: string | null
   payment_reference: string | null
+  charged_amount: number | null
+  discount_applied: boolean
+  customer_notified_at: string | null
+  notification_error: string | null
   metadata: Record<string, unknown> | null
+}
+
+export type DunningDiscountAdminSource = "automatic_final_attempt" | "manual"
+
+export type DunningCaseAdminDiscount = {
+  percentage: number
+  amount: number
+  source: DunningDiscountAdminSource
+  applied_at: string
+  credit_line_id: string | null
+}
+
+export type DunningOfferDiscountAdminConfig = {
+  enabled: boolean
+  percentage: number | null
 }
 
 export type DunningCaseAdminDetail = {
@@ -72,6 +92,9 @@ export type DunningCaseAdminDetail = {
   recovered_at: string | null
   closed_at: string | null
   recovery_reason: string | null
+  discount: DunningCaseAdminDiscount | null
+  // Effective plan offer dunning discount, used to prefill the manual action.
+  offer_dunning_discount: DunningOfferDiscountAdminConfig | null
   attempts: DunningAttemptAdminRecord[]
   metadata: Record<string, unknown> | null
   created_at: string
@@ -105,6 +128,9 @@ export type DunningCaseAdminDetailResponse = {
 
 export type RetryNowDunningAdminRequest = {
   reason?: string | null
+  discount?: {
+    percentage: number
+  } | null
 }
 
 export type MarkRecoveredDunningAdminRequest = {

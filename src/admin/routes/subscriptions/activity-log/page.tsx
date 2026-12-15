@@ -79,6 +79,7 @@ const domainPresetOptions = [
       "dunning.recovered",
       "dunning.unrecovered",
       "dunning.retry_schedule_updated",
+      "dunning.discount_applied",
     ],
   },
   {
@@ -911,6 +912,7 @@ function getEventColor(value: string) {
     case "renewal.force_requested":
     case "dunning.retry_executed":
     case "dunning.retry_schedule_updated":
+    case "dunning.discount_applied":
     case "cancellation.offer_applied":
       return "orange"
     case "subscription.paused":

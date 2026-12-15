@@ -17,6 +17,10 @@ const DunningAttempt = model
     error_code: model.text().nullable(),
     error_message: model.text().nullable(),
     payment_reference: model.text().nullable(),
+    charged_amount: model.bigNumber().nullable(),
+    discount_applied: model.boolean().default(false),
+    customer_notified_at: model.dateTime().nullable(),
+    notification_error: model.text().nullable(),
     metadata: model.json().nullable(),
   })
   .indexes([

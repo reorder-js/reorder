@@ -1,6 +1,6 @@
 import { model } from "@medusajs/framework/utils"
 import DunningAttempt from "./dunning-attempt"
-import { DunningCaseStatus } from "../types"
+import { DunningCaseStatus, DunningDiscountSource } from "../types"
 
 const DunningCase = model
   .define("dunning_case", {
@@ -19,6 +19,11 @@ const DunningCase = model
     recovered_at: model.dateTime().nullable(),
     closed_at: model.dateTime().nullable(),
     recovery_reason: model.text().nullable(),
+    discount_applied_at: model.dateTime().nullable(),
+    discount_percentage: model.number().nullable(),
+    discount_amount: model.bigNumber().nullable(),
+    discount_source: model.enum(DunningDiscountSource).nullable(),
+    discount_credit_line_id: model.text().nullable(),
     attempts: model.hasMany(() => DunningAttempt, {
       mappedBy: "dunning_case",
     }),

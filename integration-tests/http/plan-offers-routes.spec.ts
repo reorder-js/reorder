@@ -393,6 +393,89 @@ medusaIntegrationTestRunner({
         )
       })
 
+      it("stores, updates, and validates the dunning discount rule", async () => {
+        const container = getContainer()
+        const headers = await createAdminAuthHeaders(container)
+        const { product } = await createProductWithVariant(container)
+        const baseRules = {
+          minimum_cycles: 1,
+          trial_enabled: false,
+          trial_days: null,
+          stacking_policy: "allowed",
+        }
+        const createPayload = (rules: Record<string, unknown>) => ({
+          name: "PLAN-API-DUNNING-DISCOUNT",
+          scope: "product",
+          product_id: product.id,
+          is_enabled: true,
+          allowed_frequencies: [{ interval: "month", value: 1 }],
+          rules,
+        })
+
+        for (const dunningDiscount of [
+          { enabled: true, percentage: null },
+          { enabled: true, percentage: 0 },
+          { enabled: true, percentage: 100 },
+          { enabled: true, percentage: 12.5 },
+          { enabled: false, percentage: 30 },
+        ]) {
+          await expect(
+            api.post(
+              "/admin/subscription-offers",
+              createPayload({ ...baseRules, dunning_discount: dunningDiscount }),
+              { headers }
+            )
+          ).rejects.toMatchObject({ response: { status: 400 } })
+        }
+
+        const createResponse = await api.post(
+          "/admin/subscription-offers",
+          createPayload(baseRules),
+          { headers }
+        )
+
+        expect(createResponse.status).toEqual(200)
+        expect(createResponse.data.plan_offer.rules.dunning_discount).toBeNull()
+
+        const planOfferId = createResponse.data.plan_offer.id as string
+        const enableResponse = await api.post(
+          `/admin/subscription-offers/${planOfferId}`,
+          {
+            rules: {
+              ...baseRules,
+              dunning_discount: { enabled: true, percentage: 50 },
+            },
+          },
+          { headers }
+        )
+
+        expect(enableResponse.status).toEqual(200)
+        expect(enableResponse.data.plan_offer.rules.dunning_discount).toEqual({
+          enabled: true,
+          percentage: 50,
+        })
+        expect(enableResponse.data.plan_offer.rules_summary).toEqual(
+          expect.stringContaining("Dunning discount 50%")
+        )
+
+        const disableResponse = await api.post(
+          `/admin/subscription-offers/${planOfferId}`,
+          {
+            rules: {
+              ...baseRules,
+              dunning_discount: { enabled: false, percentage: null },
+            },
+          },
+          { headers }
+        )
+
+        expect(disableResponse.status).toEqual(200)
+        expect(disableResponse.data.plan_offer.rules.dunning_discount).toEqual({
+          enabled: false,
+          percentage: null,
+        })
+      })
+
       it("returns 400 for invalid validation payloads", async () => {
         const container = getContainer()
         const headers = await createAdminAuthHeaders(container)

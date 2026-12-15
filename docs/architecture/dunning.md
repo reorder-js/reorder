@@ -80,7 +80,14 @@ Core `dunning_case` fields include:
 - `recovered_at`
 - `closed_at`
 - `recovery_reason`
+- `discount_applied_at`
+- `discount_percentage`
+- `discount_amount`
+- `discount_source` (`automatic_final_attempt` or `manual`)
+- `discount_credit_line_id`
 - `metadata`
+
+The `discount_*` fields stay `null` until a dunning discount is applied. A case gets at most one dunning discount.
 
 The `dunning_attempt` model stores:
 - `id`
@@ -92,6 +99,10 @@ The `dunning_attempt` model stores:
 - `error_code`
 - `error_message`
 - `payment_reference`
+- `charged_amount`: the order total the attempt tried to charge
+- `discount_applied`: whether this attempt applied the case's dunning discount
+- `customer_notified_at`: when the discount email was sent
+- `notification_error`: why the discount email failed, when the discount was skipped
 - `metadata`
 
 ### Indexing Strategy
@@ -245,6 +256,7 @@ It is responsible for:
 - reusing the renewal order payment context
 - creating a new payment session
 - authorizing and capturing payment
+- applying a dunning discount when one is due (see [Dunning Discounts](#dunning-discounts))
 - transitioning the case to `recovered`, `retry_scheduled`, or `unrecovered`
 - restoring the subscription to `active` on recovery
 
@@ -252,6 +264,34 @@ Current implementation detail:
 - the workflow acquires a Medusa workflow lock with key `dunning:${dunning_case_id}`
 - the current lock settings are `timeout = 5` seconds and `ttl = 120` seconds
 - the workflow emits correlation-aware structured operational logs
+
+### Dunning Discounts
+
+A dunning discount lowers the amount due on the renewal order for one retry attempt, to prevent churn.
+
+When a discount applies:
+- automatically, on the final scheduled attempt (`attempt_no >= max_attempts`), when the effective plan offer enables `rules.dunning_discount`; `max_attempts` is read at retry time, so a schedule override changes which attempt is final
+- manually, on any attempt, when an Admin user sends `retry-now` with a `discount` percentage
+
+A manual `retry-now` without a `discount` never applies the automatic discount, even on the final attempt. A case that already has a discount rejects a manual discount request with a conflict and never gets an automatic one.
+
+How the amount is calculated:
+- the discount is a percentage (integer 1–99) of the order's item subtotal (the base price, before other discounts)
+- it is subtracted from the current order total, so it stacks on top of the subscription discount: base 100, offer discount 10%, dunning discount 50% charges 40
+- the credit is capped at 99% of the current order total, so the amount due stays above zero
+
+Order of operations, inside the retry attempt and before payment:
+1. send an email to the customer's snapshot email through the Notification Module, on the `email` channel with the template `reorder-dunning-discount-applied`; the data includes the percentage, the discount amount, the previous amount due, and the amount to charge
+2. add an order credit line (`reference = "dunning_discount"`, `reference_id = dunning_case_id`) with `createOrderCreditLinesWorkflow`; the order total, and so the retry charge, drops by the credit
+3. store the discount on the case and the attempt, and write a `dunning.discount_applied` activity log event after the workflow step
+
+If the email cannot be sent, the discount is skipped: no credit line is created, the attempt charges the full amount, and the error is stored in `dunning_attempt.notification_error`. A discounted charge is never silent. A skipped discount is not written to the activity log: it is visible on the attempt (`notification_error`, shown in the Admin attempt timeline) and in the structured operational log (`dunning.discount` with outcome `blocked`). A default Medusa install has no `email` notification provider, so merchants must configure one before dunning discounts can apply.
+
+If the email is sent but the credit line cannot be created, the attempt is blocked so the customer is never charged more than the email said.
+
+The credit line belongs to the renewal order, not to the attempt. If the discounted charge fails, the credit line stays and later attempts charge the discounted total.
+
+Revenue reporting is unchanged: MRR and LTV keep using the subscription price. The scheduler summary reports `recovered_with_discount_count` and `recovered_amount`.
 
 ### Manual Resolution Workflows
 
@@ -277,7 +317,7 @@ The job:
 - uses a coarse job lock
 - executes the shared retry workflow for each case
 - logs per-case outcomes
-- emits a structured run summary with counters and operational metrics
+- emits a structured run summary with counters and operational metrics, including `recovered_with_discount_count` and `recovered_amount`
 
 The scheduler does not implement a separate business flow. It reuses the same core retry logic as manual `retry-now`.
 

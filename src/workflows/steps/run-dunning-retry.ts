@@ -1,5 +1,6 @@
 import {
   IPaymentModuleService,
+  Logger,
   MedusaContainer,
   PaymentCollectionDTO,
 } from "@medusajs/framework/types"
@@ -30,8 +31,18 @@ import { SUBSCRIPTION_MODULE } from "../../modules/subscription"
 import type SubscriptionModuleService from "../../modules/subscription/service"
 import { SubscriptionStatus } from "../../modules/subscription/types"
 import { subscriptionErrors } from "../../modules/subscription/utils/errors"
+import {
+  applyDunningDiscount,
+  assertValidManualDunningDiscount,
+  decideDunningDiscount,
+  loadOfferDunningDiscount,
+  type DunningDiscountApplication,
+  type DunningDiscountRequest,
+  type DunningDiscountSubscription,
+} from "./dunning-discount"
+import type { DunningDiscountSource } from "../../modules/dunning/types"
 
-type SubscriptionRecord = {
+type SubscriptionRecord = DunningDiscountSubscription & {
   id: string
   status: SubscriptionStatus
   customer_id: string
@@ -57,6 +68,7 @@ type DunningCaseRecord = {
   recovered_at: Date | null
   closed_at: Date | null
   recovery_reason: string | null
+  discount_applied_at: Date | null
   metadata: Record<string, unknown> | null
   created_at?: Date | string
 }
@@ -112,6 +124,10 @@ type PaymentRetryOutcome =
       error_message: string
     }
 
+type PaymentRetryResult = PaymentRetryOutcome & {
+  charged_amount: number | null
+}
+
 export type RunDunningRetryStepInput = {
   dunning_case_id: string
   now?: string | Date | null
@@ -119,9 +135,28 @@ export type RunDunningRetryStepInput = {
   triggered_by?: string | null
   reason?: string | null
   correlation_id?: string | null
+  // Manual Admin request to apply a dunning discount on this attempt.
+  apply_discount?: DunningDiscountRequest | null
 }
 
-type RunDunningRetryStepOutput = {
+export type RunDunningRetryDiscountSummary = {
+  percentage: number
+  source: DunningDiscountSource
+  discount_amount: number
+  base_amount: number
+  previous_total: number
+  credit_line_id: string
+  subscription: {
+    id: string
+    customer_id: string
+    reference: string
+    customer_name: string | null
+    product_title: string | null
+    variant_title: string | null
+  }
+}
+
+export type RunDunningRetryStepOutput = {
   dunning_case_id: string
   dunning_attempt_id: string
   outcome: "recovered" | "retry_scheduled" | "unrecovered"
@@ -129,6 +164,9 @@ type RunDunningRetryStepOutput = {
   correlation_id: string
   attempt_no: number
   time_to_recover_ms?: number | null
+  charged_amount: number | null
+  // Set only when a dunning discount was applied on this attempt.
+  discount: RunDunningRetryDiscountSummary | null
 }
 
 function appendRetryAuditMetadata(
@@ -199,7 +237,11 @@ async function loadSubscription(
     container.resolve<SubscriptionModuleService>(SUBSCRIPTION_MODULE)
 
   try {
-    return (await subscriptionModule.retrieveSubscription(id)) as SubscriptionRecord
+    // JSON snapshot columns are typed loosely by the model; the domain types
+    // describe the shape the subscription workflows write into them.
+    return (await subscriptionModule.retrieveSubscription(
+      id
+    )) as unknown as SubscriptionRecord
   } catch {
     throw subscriptionErrors.notFound("Subscription", id)
   }
@@ -420,8 +462,9 @@ async function executePaymentRetry(
   container: MedusaContainer,
   subscription: SubscriptionRecord,
   renewalOrderId: string
-): Promise<PaymentRetryOutcome> {
+): Promise<PaymentRetryResult> {
   let paymentSession: PaymentSessionRecord | null = null
+  let chargedAmount: number | null = null
 
   try {
     const paymentContext = subscription.payment_context
@@ -442,6 +485,8 @@ async function executePaymentRetry(
         `Renewal order '${renewalOrderId}' doesn't have a collectible total`
       )
     }
+
+    chargedAmount = total
 
     const paymentCollections =
       await createOrUpdateOrderPaymentCollectionWorkflow(container).run({
@@ -494,6 +539,7 @@ async function executePaymentRetry(
         payment_reference: paymentSession.id,
         error_code: "payment_authorization_missing",
         error_message: "Payment authorization did not return a payment reference",
+        charged_amount: chargedAmount,
       }
     }
 
@@ -507,6 +553,7 @@ async function executePaymentRetry(
       payment_reference: payment.id,
       error_code: null,
       error_message: null,
+      charged_amount: chargedAmount,
     }
   } catch (error) {
     let paymentSessionStatus: string | null = paymentSession?.status ?? null
@@ -526,7 +573,136 @@ async function executePaymentRetry(
     return {
       ...outcome,
       payment_reference: paymentSession?.id ?? outcome.payment_reference,
+      charged_amount: chargedAmount,
     }
+  }
+}
+
+async function applyDunningDiscountForAttempt(params: {
+  container: MedusaContainer
+  logger: Pick<Logger, "info" | "warn" | "error">
+  dunningModule: DunningModuleService
+  dunningCase: DunningCaseRecord
+  subscription: SubscriptionRecord
+  attemptId: string
+  attemptNo: number
+  manualRequest: DunningDiscountRequest | null
+  isScheduledRun: boolean
+  now: Date
+  correlationId: string
+}): Promise<RunDunningRetryDiscountSummary | null> {
+  const { dunningCase, subscription } = params
+  const alreadyApplied = Boolean(dunningCase.discount_applied_at)
+  const isAutomaticCandidate =
+    !params.manualRequest &&
+    params.isScheduledRun &&
+    !alreadyApplied &&
+    params.attemptNo >= dunningCase.max_attempts
+
+  // The offer is only read when the automatic discount could apply.
+  const offerDunningDiscount = isAutomaticCandidate
+    ? await loadOfferDunningDiscount(params.container, subscription)
+    : null
+
+  const decision = decideDunningDiscount({
+    manual_request: params.manualRequest,
+    is_scheduled_run: params.isScheduledRun,
+    attempt_no: params.attemptNo,
+    max_attempts: dunningCase.max_attempts,
+    already_applied: alreadyApplied,
+    offer_dunning_discount: offerDunningDiscount,
+  })
+
+  if (!decision.apply) {
+    return null
+  }
+
+  const application: DunningDiscountApplication = await applyDunningDiscount(
+    params.container,
+    {
+      dunning_case_id: dunningCase.id,
+      renewal_order_id: dunningCase.renewal_order_id!,
+      subscription,
+      decision,
+      now: params.now,
+    }
+  )
+
+  const logContext = {
+    correlation_id: params.correlationId,
+    dunning_case_id: dunningCase.id,
+    subscription_id: dunningCase.subscription_id,
+    renewal_cycle_id: dunningCase.renewal_cycle_id,
+    attempt_no: params.attemptNo,
+  }
+
+  if (application.status === "skipped") {
+    if (application.notification_error) {
+      await params.dunningModule.updateDunningAttempts({
+        id: params.attemptId,
+        notification_error: application.notification_error,
+      })
+    }
+
+    logDunningEvent(params.logger, "warn", {
+      event: "dunning.discount",
+      outcome: "blocked",
+      ...logContext,
+      message:
+        application.notification_error ??
+        `Dunning discount skipped: ${application.reason}`,
+      metadata: {
+        skip_reason: application.reason,
+        discount_source: decision.source,
+        discount_percentage: decision.percentage,
+      },
+    })
+
+    return null
+  }
+
+  await params.dunningModule.updateDunningCases({
+    id: dunningCase.id,
+    discount_applied_at: params.now,
+    discount_percentage: application.percentage,
+    discount_amount: application.discount_amount,
+    discount_source: application.source,
+    discount_credit_line_id: application.credit_line_id,
+  })
+
+  await params.dunningModule.updateDunningAttempts({
+    id: params.attemptId,
+    discount_applied: true,
+    customer_notified_at: application.customer_notified_at,
+  })
+
+  logDunningEvent(params.logger, "info", {
+    event: "dunning.discount",
+    outcome: "succeeded",
+    ...logContext,
+    metadata: {
+      discount_source: application.source,
+      discount_percentage: application.percentage,
+      discount_amount: application.discount_amount,
+      previous_total: application.previous_total,
+    },
+  })
+
+  return {
+    percentage: application.percentage,
+    source: application.source,
+    discount_amount: application.discount_amount,
+    base_amount: application.base_amount,
+    previous_total: application.previous_total,
+    credit_line_id: application.credit_line_id,
+    subscription: {
+      id: subscription.id,
+      customer_id: subscription.customer_id,
+      reference: subscription.reference,
+      customer_name: subscription.customer_snapshot?.full_name ?? null,
+      product_title: subscription.product_snapshot?.product_title ?? null,
+      variant_title: subscription.product_snapshot?.variant_title ?? null,
+    },
   }
 }
 
@@ -574,6 +750,16 @@ export const runDunningRetryStep = createStep(
 
     try {
       validateRetryableCase(dunningCase, now, input.ignore_schedule)
+
+      const manualDiscountRequest = input.apply_discount ?? null
+
+      if (manualDiscountRequest) {
+        assertValidManualDunningDiscount({
+          dunning_case_id: dunningCase.id,
+          request: manualDiscountRequest,
+          discount_applied_at: dunningCase.discount_applied_at,
+        })
+      }
 
       const subscription = await loadSubscription(
         container,
@@ -623,6 +809,20 @@ export const runDunningRetryStep = createStep(
         },
       } as any)) as DunningAttemptRecord
 
+      const discountSummary = await applyDunningDiscountForAttempt({
+        container,
+        logger,
+        dunningModule,
+        dunningCase,
+        subscription,
+        attemptId: attempt.id,
+        attemptNo,
+        manualRequest: manualDiscountRequest,
+        isScheduledRun: !input.ignore_schedule,
+        now: startedAt,
+        correlationId,
+      })
+
       const outcome = await executePaymentRetry(
         container,
         subscription,
@@ -638,6 +838,7 @@ export const runDunningRetryStep = createStep(
           error_code: null,
           error_message: null,
           payment_reference: outcome.payment_reference,
+          charged_amount: outcome.charged_amount,
         } as any)
 
         const updatedCase = await dunningModule.updateDunningCases({
@@ -695,6 +896,8 @@ export const runDunningRetryStep = createStep(
           correlation_id: correlationId,
           attempt_no: attemptNo,
           time_to_recover_ms: timeToRecoverMs,
+          charged_amount: outcome.charged_amount,
+          discount: discountSummary,
         })
       }
 
@@ -705,6 +908,7 @@ export const runDunningRetryStep = createStep(
         error_code: outcome.error_code,
         error_message: outcome.error_message,
         payment_reference: outcome.payment_reference,
+        charged_amount: outcome.charged_amount,
       } as any)
 
       const shouldCloseAsUnrecovered =
@@ -755,6 +959,8 @@ export const runDunningRetryStep = createStep(
           subscription_status: subscription.status,
           correlation_id: correlationId,
           attempt_no: attemptNo,
+          charged_amount: outcome.charged_amount,
+          discount: discountSummary,
         })
       }
 
@@ -805,6 +1011,8 @@ export const runDunningRetryStep = createStep(
           subscription_status: subscription.status,
           correlation_id: correlationId,
           attempt_no: attemptNo,
+          charged_amount: outcome.charged_amount,
+          discount: discountSummary,
         })
       }
 
@@ -850,6 +1058,8 @@ export const runDunningRetryStep = createStep(
         subscription_status: subscription.status,
         correlation_id: correlationId,
         attempt_no: attemptNo,
+        charged_amount: outcome.charged_amount,
+        discount: discountSummary,
       })
     } catch (error) {
       const failureKind = classifyDunningFailure(error)
