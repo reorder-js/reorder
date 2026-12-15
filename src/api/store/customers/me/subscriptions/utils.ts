@@ -29,6 +29,9 @@ type SubscriptionStoreListItem = {
   reference: string
   status: string
   created_at?: string | Date | null
+  started_at: string | Date | null
+  trial_ends_at: string | Date | null
+  metadata: Record<string, unknown> | null
   next_renewal_at: string | null
   frequency_interval: "week" | "month" | "year"
   frequency_value: number
@@ -142,6 +145,9 @@ export async function listStoreCustomerSubscriptions(
       "frequency_interval",
       "frequency_value",
       "skip_next_cycle",
+      "started_at",
+      "trial_ends_at",
+      "metadata",
       "product_snapshot",
     ],
     filters: {
@@ -195,6 +201,9 @@ export async function listStoreCustomerSubscriptions(
           frequency_interval:
             subscription.frequency_interval as SubscriptionFrequencyInterval,
           frequency_value: subscription.frequency_value,
+          started_at: subscription.started_at,
+          trial_ends_at: subscription.trial_ends_at,
+          metadata: subscription.metadata,
         })
       ),
       active_cancellation_case: activeCases.get(subscription.id)
@@ -502,6 +511,9 @@ export async function getStoreSubscriptionDetailResponse(
         "frequency_interval",
         "frequency_value",
         "skip_next_cycle",
+        "started_at",
+        "trial_ends_at",
+        "metadata",
         "next_renewal_at",
         "last_renewal_at",
         "product_snapshot",
@@ -557,6 +569,9 @@ export async function getStoreSubscriptionDetailResponse(
           frequency_interval:
             subscription.frequency_interval as SubscriptionFrequencyInterval,
           frequency_value: subscription.frequency_value,
+          started_at: subscription.started_at,
+          trial_ends_at: subscription.trial_ends_at,
+          metadata: subscription.metadata,
         })
       ),
       last_renewal_at: toIsoStringOrNull(subscription.last_renewal_at),

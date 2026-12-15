@@ -244,6 +244,8 @@ It is responsible for:
 - updating subscription cadence and snapshots
 - recording success or failure
 
+The next renewal date keeps the subscription's billing day. A month without that day renews on its last day, and the following renewal returns to it (31 January, 28 February, 31 March). The billing day comes from `metadata.billing_anchor_day` when an import set it, otherwise from the end of the trial or the start date.
+
 Current implementation detail:
 - the workflow acquires a Medusa workflow lock with key `renewal:${renewal_cycle_id}`
 - the current lock settings are `timeout = 10` seconds and `ttl = 120` seconds

@@ -81,6 +81,9 @@ type SubscriptionRecord = {
   frequency_interval: "week" | "month" | "year"
   frequency_value: number
   skip_next_cycle: boolean
+  started_at: string | null
+  trial_ends_at: string | null
+  metadata: Record<string, unknown> | null
   customer_snapshot: {
     full_name?: string | null
   } | null
@@ -162,6 +165,9 @@ const subscriptionFields = [
   "frequency_interval",
   "frequency_value",
   "skip_next_cycle",
+  "started_at",
+  "trial_ends_at",
+  "metadata",
   "customer_snapshot",
   "product_snapshot",
 ] as const
@@ -172,6 +178,9 @@ type RenewalAdminSubscriptionProjection = {
   frequency_interval: "week" | "month" | "year"
   frequency_value: number
   skip_next_cycle: boolean
+  started_at: string | null
+  trial_ends_at: string | null
+  metadata: Record<string, unknown> | null
 }
 
 const orderFields = [
@@ -360,6 +369,9 @@ async function getSubscriptionSummaryMap(
         frequency_interval: record.frequency_interval,
         frequency_value: record.frequency_value,
         skip_next_cycle: record.skip_next_cycle,
+        started_at: record.started_at,
+        trial_ends_at: record.trial_ends_at,
+        metadata: record.metadata,
       },
     ])
   )
@@ -389,6 +401,9 @@ function getEffectiveScheduledFor(
       frequency_interval:
         subscriptionProjection.frequency_interval as SubscriptionFrequencyInterval,
       frequency_value: subscriptionProjection.frequency_value,
+      started_at: subscriptionProjection.started_at,
+      trial_ends_at: subscriptionProjection.trial_ends_at,
+      metadata: subscriptionProjection.metadata,
     })?.toISOString() ?? cycle.scheduled_for
   )
 }

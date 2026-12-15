@@ -24,6 +24,7 @@ import {
   type ValidateSubscriptionCartStepInput,
 } from "../workflows/steps/validate-subscription-cart"
 import { createSubscriptionLogEventStep } from "../workflows/steps/create-subscription-log-event"
+import { addSubscriptionCadence } from "../modules/subscription/utils/effective-next-renewal"
 import { normalizeActivityLogEvent } from "../modules/activity-log/utils/normalize-log-event"
 import {
   ActivityLogActorType,
@@ -132,7 +133,7 @@ export const createSubscriptionFromCartWorkflow = createWorkflow(
         const nextRenewalAt =
           validatedCart.trial_days > 0
             ? trialEndsAt
-            : advanceCadence(
+            : addSubscriptionCadence(
                 startedAt,
                 validatedCart.frequency_interval,
                 validatedCart.frequency_value
@@ -340,24 +341,4 @@ function addDays(date: Date, days: number) {
   const next = new Date(date)
   next.setUTCDate(next.getUTCDate() + days)
   return next
-}
-
-function advanceCadence(
-  date: Date,
-  interval: CreateSubscriptionRecordStepInput["frequency_interval"],
-  value: number
-) {
-  const next = new Date(date)
-
-  switch (interval) {
-    case "week":
-      next.setUTCDate(next.getUTCDate() + value * 7)
-      return next
-    case "month":
-      next.setUTCMonth(next.getUTCMonth() + value)
-      return next
-    case "year":
-      next.setUTCFullYear(next.getUTCFullYear() + value)
-      return next
-  }
 }

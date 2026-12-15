@@ -47,6 +47,9 @@ export const skipNextDeliveryWorkflow = createWorkflow(
                   skip_next_cycle: false,
                   frequency_interval: subscriptionChange.previous.frequency_interval,
                   frequency_value: subscriptionChange.previous.frequency_value,
+                  started_at: subscriptionChange.previous.started_at,
+                  trial_ends_at: subscriptionChange.previous.trial_ends_at,
+                  metadata: subscriptionChange.previous.metadata,
                 })
               ),
             },
@@ -61,6 +64,9 @@ export const skipNextDeliveryWorkflow = createWorkflow(
                   skip_next_cycle: true,
                   frequency_interval: subscriptionChange.current.frequency_interval,
                   frequency_value: subscriptionChange.current.frequency_value,
+                  started_at: subscriptionChange.current.started_at,
+                  trial_ends_at: subscriptionChange.current.trial_ends_at,
+                  metadata: subscriptionChange.current.metadata,
                 })
               ),
             },
@@ -72,6 +78,9 @@ export const skipNextDeliveryWorkflow = createWorkflow(
                   skip_next_cycle: true,
                   frequency_interval: subscriptionChange.current.frequency_interval,
                   frequency_value: subscriptionChange.current.frequency_value,
+                  started_at: subscriptionChange.current.started_at,
+                  trial_ends_at: subscriptionChange.current.trial_ends_at,
+                  metadata: subscriptionChange.current.metadata,
                 })
               ),
             },
