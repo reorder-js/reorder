@@ -14,7 +14,9 @@ import {
 import { SUBSCRIPTION_MODULE } from "../../src/modules/subscription"
 import type SubscriptionModuleService from "../../src/modules/subscription/service"
 import { SubscriptionStatus } from "../../src/modules/subscription/types"
+import { listDueRenewalCyclesForProcessing } from "../../src/modules/renewal/utils/scheduler-query"
 import {
+  forceRenewalCycleWorkflow,
   processRenewalCycleWorkflow,
   runDunningRetryWorkflow,
 } from "../../src/workflows"
@@ -259,6 +261,132 @@ medusaIntegrationTestRunner({
           recovery_reason: "payment_recovered",
         })
         expect(updatedSubscription.status).toEqual(SubscriptionStatus.ACTIVE)
+      })
+
+      it("prevents scheduler and force-run from re-running failed cycles while dunning owns them, after recovery, or after unrecovered closure", async () => {
+        const container = getContainer()
+        const renewalModule =
+          container.resolve<RenewalModuleService>(RENEWAL_MODULE)
+        const subscriptionModule =
+          container.resolve<SubscriptionModuleService>(SUBSCRIPTION_MODULE)
+        const paymentModule =
+          container.resolve<IPaymentModuleService>(Modules.PAYMENT)
+        const link = container.resolve<any>(ContainerRegistrationKeys.LINK)
+        const schedulerNow = new Date("2026-04-21T00:00:00.000Z")
+
+        const { subscription, cycle, dunningCase } =
+          await prepareQualifyingFailedRenewal("SUB-DUN-SMOKE-004")
+
+        expect(mockCreateOrderRun).toHaveBeenCalledTimes(1)
+
+        // Links are created right after order generation even on initial failure.
+        const initialRenewalLinks = await link.list({
+          [RENEWAL_MODULE]: { renewal_cycle_id: cycle.id },
+          [Modules.ORDER]: { order_id: dunningCase.renewal_order_id! },
+        })
+        const initialSubscriptionLinks = await link.list({
+          [SUBSCRIPTION_MODULE]: { subscription_id: subscription.id },
+          [Modules.ORDER]: { order_id: dunningCase.renewal_order_id! },
+        })
+        expect(initialRenewalLinks).toHaveLength(1)
+        expect(initialSubscriptionLinks).toHaveLength(1)
+
+        // Cycle is failed and due, but skipped while dunning owns it.
+        const beforeRecovery = await listDueRenewalCyclesForProcessing(container, {
+          limit: 50,
+          offset: 0,
+          now: schedulerNow,
+        })
+        expect(beforeRecovery.cycles.map((record) => record.id)).not.toContain(
+          cycle.id
+        )
+
+        jest
+          .spyOn(paymentModule, "authorizePaymentSession")
+          .mockResolvedValue({ id: "pay_smoke_no_double", amount: 129 } as any)
+        jest
+          .spyOn(paymentModule, "capturePayment")
+          .mockResolvedValue({ id: "pay_smoke_no_double" } as any)
+        mockCreateOrUpdateOrderPaymentCollectionRun.mockResolvedValue({
+          result: { id: "paycol_smoke_no_double" },
+        })
+
+        await runDunningRetryWorkflow(container).run({
+          input: {
+            dunning_case_id: dunningCase.id,
+            ignore_schedule: true,
+            triggered_by: "smoke_test",
+          },
+        })
+
+        const recoveredCycle = await renewalModule.retrieveRenewalCycle(cycle.id)
+        const recoveredSubscription = await subscriptionModule.retrieveSubscription(
+          subscription.id
+        )
+
+        expect(recoveredCycle).toMatchObject({
+          status: RenewalCycleStatus.SUCCEEDED,
+          generated_order_id: dunningCase.renewal_order_id,
+          last_error: null,
+        })
+        expect(
+          new Date(recoveredSubscription.next_renewal_at as Date).getTime()
+        ).toBeGreaterThan(new Date(cycle.scheduled_for).getTime())
+
+        const afterRecovery = await listDueRenewalCyclesForProcessing(container, {
+          limit: 50,
+          offset: 0,
+          now: schedulerNow,
+        })
+        expect(afterRecovery.cycles.map((record) => record.id)).not.toContain(
+          cycle.id
+        )
+        expect(mockCreateOrderRun).toHaveBeenCalledTimes(1)
+
+        // Unrecovered closure must also stay excluded from scheduler and force-run.
+        jest.restoreAllMocks()
+
+        const { cycle: unrecoveredCycle, dunningCase: unrecoveredCase } =
+          await prepareQualifyingFailedRenewal("SUB-DUN-SMOKE-005")
+
+        jest
+          .spyOn(paymentModule, "authorizePaymentSession")
+          .mockRejectedValue(new Error("Card expired during dunning"))
+        mockCreateOrUpdateOrderPaymentCollectionRun.mockResolvedValue({
+          result: { id: "paycol_smoke_unrec" },
+        })
+
+        await runDunningRetryWorkflow(container).run({
+          input: {
+            dunning_case_id: unrecoveredCase.id,
+            ignore_schedule: true,
+            triggered_by: "smoke_test",
+          },
+        })
+
+        const afterUnrecovered = await listDueRenewalCyclesForProcessing(
+          container,
+          {
+            limit: 50,
+            offset: 0,
+            now: schedulerNow,
+          }
+        )
+        expect(afterUnrecovered.cycles.map((record) => record.id)).not.toContain(
+          unrecoveredCycle.id
+        )
+
+        await expect(
+          forceRenewalCycleWorkflow(container).run({
+            input: {
+              renewal_cycle_id: unrecoveredCycle.id,
+              triggered_by: "smoke_test",
+            },
+          })
+        ).rejects.toMatchObject({
+          message: expect.stringContaining("is managed by dunning case"),
+        })
+        expect(mockCreateOrderRun).toHaveBeenCalledTimes(2)
       })
 
       it("closes the case as unrecovered and keeps the subscription past_due after permanent retry failure", async () => {

@@ -8,6 +8,7 @@ import {
   createRenewalCorrelationId,
   getRenewalErrorMessage,
   isAlertableRenewalFailure,
+  isBlockedRenewalFailure,
   logRenewalEvent,
 } from "../modules/renewal/utils/observability"
 import { processRenewalCycleWorkflow } from "../workflows"
@@ -54,18 +55,13 @@ async function processCycle(
   } catch (error) {
     const message = getRenewalErrorMessage(error)
     const failureKind = classifyRenewalFailure(error)
-    const level =
-      failureKind === "already_processing" || failureKind === "duplicate_execution"
-        ? "warn"
-        : "error"
+    const isBlocked = isBlockedRenewalFailure(failureKind)
+    const level = isBlocked ? "warn" : "error"
 
     logRenewalEvent(logger, level, {
       event: "renewal.job.cycle",
       job_name: JOB_NAME,
-      outcome:
-        failureKind === "already_processing" || failureKind === "duplicate_execution"
-          ? "blocked"
-          : "failed",
+      outcome: isBlocked ? "blocked" : "failed",
       correlation_id: cycleCorrelationId,
       renewal_cycle_id: cycle.id,
       subscription_id: cycle.subscription_id,
@@ -78,10 +74,7 @@ async function processCycle(
       message,
     })
 
-    return failureKind === "already_processing" ||
-      failureKind === "duplicate_execution"
-      ? ("blocked" as const)
-      : ("failed" as const)
+    return isBlocked ? ("blocked" as const) : ("failed" as const)
   }
 }
 

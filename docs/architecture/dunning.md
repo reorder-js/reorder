@@ -125,7 +125,8 @@ The current implementation follows these rules:
 - qualifying renewal failures are currently surfaced from payment-session, authorization, and capture failures after the renewal order exists
 - `start-dunning` marks the subscription as `past_due` when entering recovery
 - `run-dunning-retry` retries payment on the existing renewal order rather than re-running the whole renewal workflow
-- successful recovery closes the case as `recovered` and restores the subscription to `active`
+- successful recovery (`run-dunning-retry` or manual `mark-dunning-recovered`) closes the case as `recovered`, restores `past_due` subscriptions to `active`, and closes the originating renewal cycle like a first-attempt success: the cycle becomes `succeeded` (with `processed_at`, `generated_order_id`, and `last_error = null`), order links (`renewal_cycle <-> order` and `subscription <-> order`) are ensured, any `applied_pending_update_data` is applied to the subscription, `next_renewal_at` advances one cadence from `cycle.scheduled_for` (unless cancelled), `last_renewal_at` is updated, and the next upcoming `scheduled` cycle is ensured
+- whenever a `failed` renewal cycle has an associated `dunning_case` (in any status, including `recovered` and `unrecovered`), the renewal scheduler and `process-renewal-cycle` / `force-renewal-cycle` reject re-execution so duplicate orders and retry loops cannot occur
 - unrecovered closure leaves the originating renewal cycle as `failed` and keeps the subscription in `past_due`
 
 Current retry classification:
@@ -259,6 +260,8 @@ It is responsible for:
 - applying a dunning discount when one is due (see [Dunning Discounts](#dunning-discounts))
 - transitioning the case to `recovered`, `retry_scheduled`, or `unrecovered`
 - restoring the subscription to `active` on recovery
+- closing the originating renewal cycle (`succeeded`), ensuring order links, applying pending plan changes, and advancing the subscription cadence on recovery
+- scheduling the next upcoming renewal cycle (`ensure-next-renewal-cycle`) when the outcome is `recovered`
 
 Current implementation detail:
 - the workflow acquires a Medusa workflow lock with key `dunning:${dunning_case_id}`
@@ -302,8 +305,10 @@ The Admin-facing manual workflows are:
 
 They are responsible for:
 - validating allowed transitions
+- acquiring the `dunning:${dunning_case_id}` workflow lock on `mark-dunning-recovered`
 - recording `who / when / reason` in metadata
 - updating case lifecycle state
+- on `mark-dunning-recovered`, closing the originating renewal cycle, ensuring order links, applying pending plan changes, advancing subscription cadence, and scheduling the next upcoming renewal cycle (`ensure-next-renewal-cycle`)
 - preserving the same domain rules used by the scheduler path
 
 ## 7. Scheduled Processing

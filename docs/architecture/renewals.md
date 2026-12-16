@@ -189,6 +189,7 @@ It selects due cycles by:
 - `status in [scheduled, failed]`
 - `scheduled_for <= now`
 - approval-eligible state when approval is required
+- no associated `dunning_case` on `failed` cycles: any `failed` cycle that has a `dunning_case` (`open`, `retry_scheduled`, `retrying`, `awaiting_manual_resolution`, `recovered`, or `unrecovered`) is skipped, because payment recovery and closure are owned by `Dunning`. Only `failed` cycles without a dunning case remain eligible for renewal retry.
 
 This keeps scheduler discovery lightweight and separate from Admin display concerns.
 
@@ -233,13 +234,13 @@ The current renewal mutation layer is built around:
 - manual `force renewal`
 
 It is responsible for:
-- validating concurrency and state
+- validating concurrency, state, and dunning ownership (rejecting `failed` cycles that already have a `dunning_case` with `409 Conflict`)
 - validating subscription eligibility
 - validating approval requirements
 - re-validating `Plans & Offers` policy for pending changes
 - creating the renewal attempt
 - updating cycle status
-- creating the renewal order when applicable
+- creating the renewal order when applicable and immediately linking it to both the cycle and subscription
 - starting `Dunning` when payment-qualified renewal failures happen after order creation
 - updating subscription cadence and snapshots
 - recording success or failure
@@ -303,6 +304,7 @@ Current hardening includes:
 Alert-oriented log classification currently distinguishes between:
 - already processing
 - duplicate execution
+- dunning owned (blocked without paging alerts)
 - subscription not eligible
 - approval blocked
 - offer policy blocked

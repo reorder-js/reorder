@@ -4,6 +4,7 @@ import {
   RenewalApprovalStatus,
   RenewalCycleStatus,
 } from "../types"
+import { listDunningCasesByRenewalCycleIds } from "./dunning-ownership"
 
 export type ListDueRenewalCyclesInput = {
   limit: number
@@ -72,7 +73,18 @@ export async function listDueRenewalCyclesForProcessing(
     },
   })
 
-  const cycles = (data as DueRenewalCycleRecord[]).filter(isApprovalEligible)
+  const approvalEligibleCycles = (
+    data as DueRenewalCycleRecord[]
+  ).filter(isApprovalEligible)
+  const dunningByCycleId = await listDunningCasesByRenewalCycleIds(
+    container,
+    approvalEligibleCycles
+      .filter((cycle) => cycle.status === RenewalCycleStatus.FAILED)
+      .map((cycle) => cycle.id)
+  )
+  const cycles = approvalEligibleCycles.filter(
+    (cycle) => !dunningByCycleId.has(cycle.id)
+  )
 
   return {
     cycles,

@@ -20,6 +20,7 @@ import {
   RenewalCycleStatus,
 } from "../../modules/renewal/types"
 import { renewalErrors } from "../../modules/renewal/utils/errors"
+import { findDunningCaseForRenewalCycle } from "../../modules/renewal/utils/dunning-ownership"
 import {
   classifyRenewalFailure,
   createRenewalCorrelationId,
@@ -45,6 +46,7 @@ import { subscriptionErrors } from "../../modules/subscription/utils/errors"
 import { startDunningWorkflow } from "../start-dunning"
 import { persistSubscriptionLogEvent } from "./create-subscription-log-event"
 import { toISOStringOrNull } from "../utils/date-output"
+import { ensureRenewalOrderLinks } from "../utils/ensure-renewal-order-links"
 
 type CartRecord = {
   id: string
@@ -458,6 +460,15 @@ async function createRenewalOrder(
   })
 
   const order = orderResult.result
+
+  // Link immediately after order creation so failed-payment orders entering
+  // dunning are already attached to both the renewal cycle and subscription.
+  await ensureRenewalOrderLinks(container, {
+    renewal_cycle_id: cycle.id,
+    subscription_id: subscription.id,
+    order_id: order.id,
+  })
+
   const total = await loadOrderTotal(container, order.id)
 
   if (total > 0) {
@@ -553,26 +564,6 @@ async function createRenewalOrder(
     }
   }
 
-  const link = container.resolve(ContainerRegistrationKeys.LINK)
-
-  await link.create({
-    [RENEWAL_MODULE]: {
-      renewal_cycle_id: cycle.id,
-    },
-    [Modules.ORDER]: {
-      order_id: order.id,
-    },
-  })
-
-  await link.create({
-    [SUBSCRIPTION_MODULE]: {
-      subscription_id: subscription.id,
-    },
-    [Modules.ORDER]: {
-      order_id: order.id,
-    },
-  })
-
   return order
 }
 
@@ -640,6 +631,21 @@ export const processRenewalCycleStep = createStep(
 
     if (cycle.status === RenewalCycleStatus.SUCCEEDED) {
       throw renewalErrors.duplicateExecutionBlocked(cycle.id)
+    }
+
+    if (cycle.status === RenewalCycleStatus.FAILED) {
+      const owningDunningCase = await findDunningCaseForRenewalCycle(
+        container,
+        cycle.id
+      )
+
+      if (owningDunningCase) {
+        throw renewalErrors.dunningOwned(
+          cycle.id,
+          owningDunningCase.id,
+          owningDunningCase.status
+        )
+      }
     }
 
     const subscription = await loadSubscription(container, cycle.subscription_id)

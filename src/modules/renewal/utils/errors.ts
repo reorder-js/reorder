@@ -44,6 +44,16 @@ export const renewalErrors = {
       `Duplicate execution for renewal '${renewalCycleId}' was blocked`
     )
   },
+  dunningOwned(
+    renewalCycleId: string,
+    dunningCaseId: string,
+    dunningStatus: string
+  ) {
+    return new MedusaError(
+      MedusaError.Types.CONFLICT,
+      `Renewal '${renewalCycleId}' is managed by dunning case '${dunningCaseId}' (${dunningStatus}) and cannot be re-run`
+    )
+  },
   subscriptionNotEligible(subscriptionId: string, reason: string) {
     return new MedusaError(
       MedusaError.Types.CONFLICT,

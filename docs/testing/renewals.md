@@ -133,6 +133,8 @@ Covered through integration tests:
 - retry path after failure
 - duplicate execution blocked
 - already processing conflict
+- dunning-owned `failed` cycle conflict in both `process-renewal-cycle` and `force-renewal-cycle`
+- scheduler discovery skipping `failed` cycles that have any `dunning_case` (`open`, `retry_scheduled`, `retrying`, `awaiting_manual_resolution`, `recovered`, or `unrecovered`) while keeping `failed` cycles without a case and `scheduled` cycles eligible
 - approval required, approved, and rejected transitions
 - force execution route and workflow behavior
 

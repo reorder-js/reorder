@@ -5,6 +5,7 @@ import {
   WorkflowResponse,
 } from "@medusajs/framework/workflows-sdk"
 import { acquireLockStep, releaseLockStep } from "@medusajs/medusa/core-flows"
+import { ensureNextRenewalCycleStep } from "./steps/ensure-next-renewal-cycle"
 import {
   runDunningRetryStep,
   type RunDunningRetryStepInput,
@@ -32,6 +33,20 @@ export const runDunningRetryWorkflow = createWorkflow(
     })
 
     const result = runDunningRetryStep(input)
+
+    // Recovery closes the originating cycle and advances the subscription, so
+    // the next upcoming cycle must be scheduled while holding the case lock.
+    when({ result }, function ({ result }) {
+      return result.outcome === "recovered"
+    }).then(function () {
+      const ensureInput = transform({ result }, function ({ result }) {
+        return {
+          subscription_id: result.subscription_id,
+        }
+      })
+
+      ensureNextRenewalCycleStep(ensureInput)
+    })
 
     releaseLockStep({
       key: lockKey,

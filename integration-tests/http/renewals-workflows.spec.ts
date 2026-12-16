@@ -16,6 +16,9 @@ import {
   scheduleSubscriptionPlanChangeWorkflow,
 } from "../../src/workflows"
 import { createPlanOfferSeed } from "../helpers/plan-offer-fixtures"
+import { createDunningCaseSeed } from "../helpers/dunning-fixtures"
+import { DunningCaseStatus } from "../../src/modules/dunning/types"
+import { listDueRenewalCyclesForProcessing } from "../../src/modules/renewal/utils/scheduler-query"
 import {
   RenewalApprovalStatus,
   RenewalAttemptStatus,
@@ -767,6 +770,134 @@ medusaIntegrationTestRunner({
         ).rejects.toMatchObject({
           message: expect.stringContaining("requires approved changes"),
         })
+      })
+
+      describe("scheduler discovery and guards for dunning-owned failed cycles", () => {
+        const schedulerNow = new Date("2026-04-21T00:00:00.000Z")
+        const dueAt = new Date("2026-04-20T10:00:00.000Z")
+
+        async function seedFailedDueCycle(
+          reference: string,
+          dunningStatus?: DunningCaseStatus
+        ) {
+          const container = getContainer()
+          const subscription = await createSubscriptionSeed(container, {
+            reference,
+          })
+          const cycle = await createRenewalCycleSeed(container, {
+            subscription_id: subscription.id,
+            status: RenewalCycleStatus.FAILED,
+            scheduled_for: dueAt,
+            generated_order_id: dunningStatus ? `ord_${reference}` : null,
+          })
+
+          if (dunningStatus) {
+            await createDunningCaseSeed(container, {
+              subscription_id: subscription.id,
+              renewal_cycle_id: cycle.id,
+              renewal_order_id: `ord_${reference}`,
+              status: dunningStatus,
+            })
+          }
+
+          return { subscription, cycle }
+        }
+
+        async function listDueIds() {
+          const result = await listDueRenewalCyclesForProcessing(getContainer(), {
+            limit: 100,
+            offset: 0,
+            now: schedulerNow,
+          })
+
+          return result.cycles.map((cycle) => cycle.id)
+        }
+
+        it.each(Object.values(DunningCaseStatus))(
+          "skips a failed cycle whose dunning case is %s",
+          async (dunningStatus) => {
+            const { cycle } = await seedFailedDueCycle(
+              `SUB-REN-SCHED-${dunningStatus}`,
+              dunningStatus
+            )
+
+            expect(await listDueIds()).not.toContain(cycle.id)
+          }
+        )
+
+        it("still picks up failed cycles without a dunning case and scheduled cycles", async () => {
+          const { cycle: withoutCase } = await seedFailedDueCycle(
+            "SUB-REN-SCHED-NONE"
+          )
+          const container = getContainer()
+          const scheduledSubscription = await createSubscriptionSeed(container, {
+            reference: "SUB-REN-SCHED-SCHEDULED",
+          })
+          const scheduled = await createRenewalCycleSeed(container, {
+            subscription_id: scheduledSubscription.id,
+            status: RenewalCycleStatus.SCHEDULED,
+            scheduled_for: dueAt,
+          })
+
+          const ids = await listDueIds()
+
+          expect(ids).toEqual(
+            expect.arrayContaining([withoutCase.id, scheduled.id])
+          )
+        })
+
+        it.each([
+          DunningCaseStatus.RETRY_SCHEDULED,
+          DunningCaseStatus.RECOVERED,
+          DunningCaseStatus.UNRECOVERED,
+        ])(
+          "blocks processRenewalCycleWorkflow and forceRenewalCycleWorkflow when dunning case is %s",
+          async (dunningStatus) => {
+            const container = getContainer()
+            const renewalModule =
+              container.resolve<RenewalModuleService>(RENEWAL_MODULE)
+            const activityLogModule =
+              container.resolve<ActivityLogModuleService>(ACTIVITY_LOG_MODULE)
+
+            const { subscription, cycle } = await seedFailedDueCycle(
+              `SUB-REN-GUARD-${dunningStatus}`,
+              dunningStatus
+            )
+
+            await expect(
+              processRenewalCycleWorkflow(container).run({
+                input: {
+                  renewal_cycle_id: cycle.id,
+                  trigger_type: "scheduler",
+                },
+              })
+            ).rejects.toMatchObject({
+              message: expect.stringContaining("is managed by dunning case"),
+            })
+
+            await expect(
+              forceRenewalCycleWorkflow(container).run({
+                input: {
+                  renewal_cycle_id: cycle.id,
+                  triggered_by: "admin_guard_test",
+                },
+              })
+            ).rejects.toMatchObject({
+              message: expect.stringContaining("is managed by dunning case"),
+            })
+
+            const attempts = await renewalModule.listRenewalAttempts({
+              renewal_cycle_id: cycle.id,
+            } as any)
+            const forceLogs = await activityLogModule.listSubscriptionLogs({
+              subscription_id: subscription.id,
+              event_type: ActivityLogEventType.RENEWAL_FORCE_REQUESTED,
+            } as any)
+
+            expect(attempts).toHaveLength(0)
+            expect(forceLogs).toHaveLength(0)
+          }
+        )
       })
     })
   },
