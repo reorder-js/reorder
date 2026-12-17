@@ -3,6 +3,11 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { createStep, StepResponse } from "@medusajs/framework/workflows-sdk"
 import { MedusaError } from "@medusajs/framework/utils"
 import { resolveProductSubscriptionConfig } from "../../modules/plan-offer/utils/effective-config"
+import {
+  buildSubscriptionPricingSnapshot,
+  calculateSubscriptionDiscountAmount,
+  roundSubscriptionCurrency,
+} from "../../modules/subscription/utils/pricing-snapshot"
 
 type SyncSubscriptionCartPricingStepInput = {
   cart_id: string
@@ -79,7 +84,9 @@ export const syncSubscriptionCartPricingStep = createStep(
       const lineGrossTotal =
         item.original_total ??
         item.total ??
-        (item.unit_price != null ? roundCurrency(item.unit_price * quantity) : 0)
+        (item.unit_price != null
+          ? roundSubscriptionCurrency(item.unit_price * quantity)
+          : 0)
 
       const existingAdjustments = (item.adjustments ?? [])
         .filter(
@@ -131,8 +138,10 @@ export const syncSubscriptionCartPricingStep = createStep(
 
       const interval = String(item.metadata?.frequency_interval ?? "")
       const value = Number(item.metadata?.frequency_value ?? 0)
-      const discount = effectiveConfig.discount_per_frequency.find(
-        (record) => String(record.interval) === interval && record.value === value
+      const discount = buildSubscriptionPricingSnapshot(
+        effectiveConfig.discount_per_frequency,
+        interval,
+        value
       )
 
       if (!discount) {
@@ -143,10 +152,7 @@ export const syncSubscriptionCartPricingStep = createStep(
         continue
       }
 
-      const amount =
-        discount.discount_type === "percentage"
-          ? roundCurrency((lineGrossTotal * discount.discount_value) / 100)
-          : roundCurrency(Math.min(discount.discount_value, lineGrossTotal))
+      const amount = calculateSubscriptionDiscountAmount(discount, lineGrossTotal)
 
       if (amount <= 0) {
         if (existingSubscriptionAdjustment) {
@@ -228,8 +234,4 @@ async function loadCart(
 function isSubscriptionItem(metadata?: Record<string, unknown> | null) {
   const value = metadata?.is_subscription
   return value === true || value === "true"
-}
-
-function roundCurrency(amount: number) {
-  return Math.round(amount * 100) / 100
 }

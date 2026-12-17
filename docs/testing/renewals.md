@@ -78,6 +78,7 @@ Current files:
 - [renewals-routes.spec.ts](../../integration-tests/http/renewals-routes.spec.ts)
 - [renewals-admin-flow.spec.ts](../../integration-tests/http/renewals-admin-flow.spec.ts)
 - [renewals-smoke.spec.ts](../../integration-tests/http/renewals-smoke.spec.ts)
+- [renewals-subscription-discount.spec.ts](../../integration-tests/http/renewals-subscription-discount.spec.ts)
 
 This layer is the main protection for the implemented Admin behavior and the renewal execution boundary.
 
@@ -137,6 +138,7 @@ Covered through integration tests:
 - scheduler discovery skipping `failed` cycles that have any `dunning_case` (`open`, `retry_scheduled`, `retrying`, `awaiting_manual_resolution`, `recovered`, or `unrecovered`) while keeping `failed` cycles without a case and `scheduled` cycles eligible
 - approval required, approved, and rejected transitions
 - force execution route and workflow behavior
+- renewal order subscription discount application (tax-inclusive and tax-exclusive percentage discounts, fixed discounts capped at line total, multi-quantity items, zero-discount snapshots, idempotency, `order_summary` synchronization, plan-change `pricing_snapshot` recalculation, and dunning failure/recovery retention)
 
 ### Admin API Coverage
 

@@ -1,7 +1,6 @@
 import type { IPaymentModuleService, MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { createStep, StepResponse } from "@medusajs/framework/workflows-sdk"
-import type { PlanOfferDiscountPerFrequency } from "../../modules/plan-offer/types"
 import { resolveProductSubscriptionConfig } from "../../modules/plan-offer/utils/effective-config"
 import {
   SubscriptionFrequencyInterval,
@@ -16,6 +15,7 @@ import {
   sortPaymentMethodSummaries,
   toPaymentMethodSummary,
 } from "../../modules/subscription/utils/payment-methods"
+import { buildSubscriptionPricingSnapshot } from "../../modules/subscription/utils/pricing-snapshot"
 
 export type ValidateSubscriptionCartStepInput = {
   cart_id: string
@@ -170,7 +170,7 @@ export const validateSubscriptionCartStep = createStep(
       )
     }
 
-    const pricingSnapshot = buildPricingSnapshot(
+    const pricingSnapshot = buildSubscriptionPricingSnapshot(
       effectiveConfig.discount_per_frequency,
       frequencyInterval,
       frequencyValue
@@ -309,29 +309,6 @@ function readFrequencyValue(metadata?: Record<string, unknown> | null) {
   }
 
   return value
-}
-
-function buildPricingSnapshot(
-  discounts: PlanOfferDiscountPerFrequency[],
-  interval: SubscriptionFrequencyInterval,
-  value: number
-): SubscriptionPricingSnapshot | null {
-  const discount = discounts.find(
-    (entry) => String(entry.interval) === interval && entry.value === value
-  )
-
-  if (!discount) {
-    return null
-  }
-
-  return {
-    discount_type: discount.discount_type,
-    discount_value: discount.discount_value,
-    label:
-      discount.discount_type === "percentage"
-        ? `${discount.discount_value}% off`
-        : `${discount.discount_value} off`,
-  }
 }
 
 function buildCustomerName(customer?: CartRecord["customer"]) {

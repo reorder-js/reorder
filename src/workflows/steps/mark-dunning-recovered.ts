@@ -161,6 +161,7 @@ export const markDunningRecoveredStep = createStep(
             frequency_interval: subscription.frequency_interval,
             frequency_value: subscription.frequency_value,
             product_snapshot: subscription.product_snapshot,
+            pricing_snapshot: subscription.pricing_snapshot,
             next_renewal_at: toDateOrNull(subscription.next_renewal_at),
             last_renewal_at: toDateOrNull(subscription.last_renewal_at),
             pending_update_data: subscription.pending_update_data,

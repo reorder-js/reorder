@@ -1,4 +1,5 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
+import { resolveProductSubscriptionConfig } from "../../modules/plan-offer/utils/effective-config"
 import { RENEWAL_MODULE } from "../../modules/renewal"
 import type RenewalModuleService from "../../modules/renewal/service"
 import {
@@ -10,9 +11,11 @@ import type SubscriptionModuleService from "../../modules/subscription/service"
 import {
   SubscriptionFrequencyInterval,
   type SubscriptionPendingUpdateData,
+  type SubscriptionPricingSnapshot,
   SubscriptionStatus,
 } from "../../modules/subscription/types"
 import { addSubscriptionCadence } from "../../modules/subscription/utils/effective-next-renewal"
+import { buildSubscriptionPricingSnapshot } from "../../modules/subscription/utils/pricing-snapshot"
 import { ensureRenewalOrderLinks } from "./ensure-renewal-order-links"
 
 export type CloseRecoveredRenewalCycleProductSnapshot = {
@@ -34,6 +37,7 @@ export type CloseRecoveredRenewalCycleSubscription = {
   last_renewal_at: Date | string | null
   cancelled_at: Date | string | null
   product_snapshot: CloseRecoveredRenewalCycleProductSnapshot | null
+  pricing_snapshot: SubscriptionPricingSnapshot | null
   pending_update_data: SubscriptionPendingUpdateData | null
 }
 
@@ -52,6 +56,7 @@ type RenewalCycleRecord = {
   generated_order_id: string | null
   applied_pending_update_data: RenewalAppliedPendingUpdateData | null
   last_error: string | null
+  metadata: Record<string, unknown> | null
 }
 
 export type CloseRecoveredRenewalCycleResult = {
@@ -69,6 +74,7 @@ export type CloseRecoveredRenewalCycleResult = {
     frequency_interval: SubscriptionFrequencyInterval
     frequency_value: number
     product_snapshot: CloseRecoveredRenewalCycleProductSnapshot | null
+    pricing_snapshot: SubscriptionPricingSnapshot | null
     next_renewal_at: Date | null
     last_renewal_at: Date | null
     pending_update_data: SubscriptionPendingUpdateData | null
@@ -97,6 +103,36 @@ function resolveNextRenewalAt(
   }
 
   return computedNextRenewalAt
+}
+
+async function resolveRecoveredPricingSnapshot(
+  container: MedusaContainer,
+  cycle: RenewalCycleRecord,
+  subscription: CloseRecoveredRenewalCycleSubscription,
+  appliedPendingChanges: RenewalAppliedPendingUpdateData
+): Promise<SubscriptionPricingSnapshot | null> {
+  if (cycle.metadata && "applied_pricing_snapshot" in cycle.metadata) {
+    return (cycle.metadata.applied_pricing_snapshot ??
+      null) as SubscriptionPricingSnapshot | null
+  }
+
+  const productId =
+    subscription.product_id ?? subscription.product_snapshot?.product_id
+
+  if (!productId) {
+    return subscription.pricing_snapshot
+  }
+
+  const effectiveConfig = await resolveProductSubscriptionConfig(container, {
+    product_id: productId,
+    variant_id: appliedPendingChanges.variant_id,
+  })
+
+  return buildSubscriptionPricingSnapshot(
+    effectiveConfig.discount_per_frequency,
+    appliedPendingChanges.frequency_interval,
+    appliedPendingChanges.frequency_value
+  )
 }
 
 /**
@@ -161,6 +197,7 @@ export async function closeRecoveredRenewalCycle(
     frequency_interval: input.subscription.frequency_interval,
     frequency_value: input.subscription.frequency_value,
     product_snapshot: input.subscription.product_snapshot,
+    pricing_snapshot: input.subscription.pricing_snapshot,
     next_renewal_at: toDateOrNull(input.subscription.next_renewal_at),
     last_renewal_at: toDateOrNull(input.subscription.last_renewal_at),
     pending_update_data: input.subscription.pending_update_data,
@@ -205,6 +242,15 @@ export async function closeRecoveredRenewalCycle(
     nextValue
   )
 
+  const nextPricingSnapshot = appliedPendingChanges
+    ? await resolveRecoveredPricingSnapshot(
+        container,
+        cycle,
+        input.subscription,
+        appliedPendingChanges
+      )
+    : undefined
+
   const shouldClearPendingUpdate =
     Boolean(appliedPendingChanges) &&
     Boolean(input.subscription.pending_update_data) &&
@@ -221,6 +267,9 @@ export async function closeRecoveredRenewalCycle(
     frequency_interval: nextInterval,
     frequency_value: nextValue,
     ...(nextProductSnapshot ? { product_snapshot: nextProductSnapshot } : {}),
+    ...(appliedPendingChanges
+      ? { pricing_snapshot: nextPricingSnapshot ?? null }
+      : {}),
     next_renewal_at: resolveNextRenewalAt(
       input.subscription,
       computedNextRenewalAt

@@ -32,6 +32,7 @@ import type SubscriptionModuleService from "../../modules/subscription/service"
 import {
   SubscriptionFrequencyInterval,
   type SubscriptionPendingUpdateData,
+  type SubscriptionPricingSnapshot,
   SubscriptionStatus,
 } from "../../modules/subscription/types"
 import { subscriptionErrors } from "../../modules/subscription/utils/errors"
@@ -56,6 +57,7 @@ type SubscriptionRecord = DunningDiscountSubscription & {
   next_renewal_at: Date | null
   last_renewal_at: Date | null
   cancelled_at: Date | null
+  pricing_snapshot: SubscriptionPricingSnapshot | null
   pending_update_data: SubscriptionPendingUpdateData | null
   payment_context: {
     payment_provider_id: string | null

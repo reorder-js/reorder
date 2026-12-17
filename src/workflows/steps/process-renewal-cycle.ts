@@ -39,14 +39,17 @@ import SubscriptionModuleService from "../../modules/subscription/service"
 import {
   SubscriptionFrequencyInterval,
   SubscriptionPendingUpdateData,
+  SubscriptionPricingSnapshot,
   SubscriptionStatus,
 } from "../../modules/subscription/types"
 import { addSubscriptionCadence } from "../../modules/subscription/utils/effective-next-renewal"
 import { subscriptionErrors } from "../../modules/subscription/utils/errors"
+import { buildSubscriptionPricingSnapshot } from "../../modules/subscription/utils/pricing-snapshot"
 import { startDunningWorkflow } from "../start-dunning"
 import { persistSubscriptionLogEvent } from "./create-subscription-log-event"
 import { toISOStringOrNull } from "../utils/date-output"
 import { ensureRenewalOrderLinks } from "../utils/ensure-renewal-order-links"
+import { applySubscriptionDiscountToRenewalOrder } from "../utils/renewal-subscription-discount"
 
 type CartRecord = {
   id: string
@@ -107,6 +110,7 @@ type SubscriptionRecord = {
   }
   shipping_address: Record<string, unknown>
   pending_update_data: SubscriptionPendingUpdateData | null
+  pricing_snapshot: SubscriptionPricingSnapshot | null
   payment_context: {
     payment_provider_id: string | null
     source_payment_collection_id: string | null
@@ -310,7 +314,10 @@ async function resolveAppliedPendingChanges(
   container: MedusaContainer,
   cycle: RenewalCycleRecord,
   subscription: SubscriptionRecord
-): Promise<RenewalAppliedPendingUpdateData | null> {
+): Promise<{
+  applied_changes: RenewalAppliedPendingUpdateData
+  next_pricing_snapshot: SubscriptionPricingSnapshot | null
+} | null> {
   if (
     !isPendingUpdateApplicable(cycle.scheduled_for, subscription.pending_update_data)
   ) {
@@ -358,11 +365,18 @@ async function resolveAppliedPendingChanges(
   }
 
   return {
-    variant_id: pending.variant_id,
-    variant_title: pending.variant_title,
-    frequency_interval: pending.frequency_interval,
-    frequency_value: pending.frequency_value,
-    effective_at: pending.effective_at,
+    applied_changes: {
+      variant_id: pending.variant_id,
+      variant_title: pending.variant_title,
+      frequency_interval: pending.frequency_interval,
+      frequency_value: pending.frequency_value,
+      effective_at: pending.effective_at,
+    },
+    next_pricing_snapshot: buildSubscriptionPricingSnapshot(
+      effectiveConfig.discount_per_frequency,
+      pending.frequency_interval,
+      pending.frequency_value
+    ),
   }
 }
 
@@ -426,7 +440,8 @@ async function createRenewalOrder(
   cycle: RenewalCycleRecord,
   subscription: SubscriptionRecord,
   cart: CartRecord,
-  appliedPendingChanges: RenewalAppliedPendingUpdateData | null
+  appliedPendingChanges: RenewalAppliedPendingUpdateData | null,
+  pricingSnapshot: SubscriptionPricingSnapshot | null
 ) {
   if (!cart.region_id) {
     throw renewalErrors.invalidData(
@@ -468,6 +483,12 @@ async function createRenewalOrder(
     subscription_id: subscription.id,
     order_id: order.id,
   })
+
+  await applySubscriptionDiscountToRenewalOrder(
+    container,
+    order.id,
+    pricingSnapshot
+  )
 
   const total = await loadOrderTotal(container, order.id)
 
@@ -665,12 +686,14 @@ export const processRenewalCycleStep = createStep(
       },
     })
 
-    let appliedPendingChanges: RenewalAppliedPendingUpdateData | null = null
+    let pendingResolution: Awaited<
+      ReturnType<typeof resolveAppliedPendingChanges>
+    > = null
 
     try {
       await validateSubscriptionEligibility(container, cycle, subscription)
 
-      appliedPendingChanges = await resolveAppliedPendingChanges(
+      pendingResolution = await resolveAppliedPendingChanges(
         container,
         cycle,
         subscription
@@ -714,6 +737,16 @@ export const processRenewalCycleStep = createStep(
       },
     })
 
+    const appliedPendingChanges = pendingResolution?.applied_changes ?? null
+    const effectivePricingSnapshot = pendingResolution
+      ? pendingResolution.next_pricing_snapshot
+      : subscription.pricing_snapshot
+
+    const {
+      applied_pricing_snapshot: _staleAppliedPricingSnapshot,
+      ...existingCycleMetadata
+    } = cycle.metadata ?? {}
+
     await renewalModule.updateRenewalCycles({
       id: cycle.id,
       status: RenewalCycleStatus.PROCESSING,
@@ -721,11 +754,16 @@ export const processRenewalCycleStep = createStep(
       last_error: null,
       applied_pending_update_data: appliedPendingChanges,
       metadata: {
-        ...(cycle.metadata ?? {}),
+        ...existingCycleMetadata,
         last_trigger_type: input.trigger_type,
         last_triggered_by: input.triggered_by ?? null,
         last_trigger_reason: input.reason ?? null,
         last_correlation_id: correlationId,
+        ...(pendingResolution
+          ? {
+              applied_pricing_snapshot: effectivePricingSnapshot,
+            }
+          : {}),
       },
     })
 
@@ -746,7 +784,8 @@ export const processRenewalCycleStep = createStep(
           cycle,
           subscription,
           cart,
-          appliedPendingChanges
+          appliedPendingChanges,
+          effectivePricingSnapshot
         )
 
         generatedOrderId = order.id
@@ -780,6 +819,9 @@ export const processRenewalCycleStep = createStep(
         frequency_interval: nextInterval,
         frequency_value: nextValue,
         product_snapshot: nextProductSnapshot,
+        ...(appliedPendingChanges
+          ? { pricing_snapshot: effectivePricingSnapshot }
+          : {}),
         next_renewal_at: nextRenewalAt,
         last_renewal_at: finishedAt,
         skip_next_cycle: false,

@@ -111,6 +111,8 @@ The current implementation follows these rules:
 - pending changes are only considered when they are effective for the cycle date
 - approval is enforced when the cycle requires it
 - `Plans & Offers` are re-resolved at execution time before pending changes are applied
+- when `applied_pending_update_data` is resolved for a cycle, `pricing_snapshot` is recomputed from effective `Plans & Offers` config for the pending variant and cadence (or cleared to `null` if no discount applies), stored in cycle metadata as `applied_pricing_snapshot`, and persisted on the subscription when the cycle succeeds or recovers via `Dunning`
+- when no pending changes apply, the renewal order uses the subscription’s persisted `pricing_snapshot`
 - successful execution updates the subscription’s active cadence and clears applied `pending_update_data`
 - the cycle records whether pending changes were actually applied
 
@@ -241,6 +243,7 @@ It is responsible for:
 - creating the renewal attempt
 - updating cycle status
 - creating the renewal order when applicable and immediately linking it to both the cycle and subscription
+- applying the subscription discount adjustment (`code: "subscription_discount"`, `is_tax_inclusive: true`, calculated from line `original_total`) based on the effective `pricing_snapshot` and synchronizing persisted `order_summary` totals before loading the order total for payment collection
 - starting `Dunning` when payment-qualified renewal failures happen after order creation
 - updating subscription cadence and snapshots
 - recording success or failure
