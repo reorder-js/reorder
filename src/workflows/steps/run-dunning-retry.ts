@@ -53,10 +53,13 @@ type SubscriptionRecord = DunningDiscountSubscription & {
   customer_id: string
   frequency_interval: SubscriptionFrequencyInterval
   frequency_value: number
+  started_at: Date
+  trial_ends_at: Date | null
   next_renewal_at: Date | null
   last_renewal_at: Date | null
   cancelled_at: Date | null
   pending_update_data: SubscriptionPendingUpdateData | null
+  metadata: Record<string, unknown> | null
   payment_context: {
     payment_provider_id: string | null
     payment_method_reference: string | null

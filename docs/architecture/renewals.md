@@ -245,9 +245,9 @@ It is responsible for:
 - updating subscription cadence and snapshots
 - recording success or failure
 
-The next renewal date keeps the subscription's billing day. A month without that day renews on its last day, and the following renewal returns to it (31 January, 28 February, 31 March). The billing day comes from `metadata.billing_anchor_day` when an import set it, otherwise from the end of the trial or the start date.
+The next renewal date keeps the subscription's billing day. A month without that day renews on its last day, and the following renewal returns to it (31 January, 28 February, 31 March). The billing day comes from `metadata.billing_anchor_day` when an import set it, otherwise from the end of the trial or the start date. The same calculation applies when `Dunning` recovers the payment and closes the cycle.
 
-A renewal charges the catalog price, unless the subscription has `metadata.locked_price` (`unit_price` in major units, `currency_code`, `is_tax_inclusive`). That price is used for every renewal until a plan change is applied, which clears it. A locked price that is unreadable or in another currency fails the renewal instead of falling back to the catalog.
+A renewal charges the catalog price, unless the subscription has `metadata.locked_price` (`unit_price` in major units, `currency_code`, `is_tax_inclusive`). That price is used for every renewal until a plan change is applied, by the renewal itself or by a dunning recovery, which clears it. A locked price that is unreadable or in another currency fails the renewal instead of falling back to the catalog.
 
 Current implementation detail:
 - the workflow acquires a Medusa workflow lock with key `renewal:${renewal_cycle_id}`

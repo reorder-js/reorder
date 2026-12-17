@@ -390,6 +390,14 @@ medusaIntegrationTestRunner({
             requested_at: "2026-03-01T10:00:00.000Z",
             requested_by: "cust_1",
           },
+          metadata: {
+            source: "import",
+            locked_price: {
+              unit_price: 35,
+              currency_code: "usd",
+              is_tax_inclusive: true,
+            },
+          },
         } as any)
 
         const cycle = await createRenewalCycleSeed(container, {
@@ -459,6 +467,8 @@ medusaIntegrationTestRunner({
           frequency_interval: SubscriptionFrequencyInterval.MONTH,
           frequency_value: 2,
           pending_update_data: null,
+          // The price was agreed for the plan the customer has just left.
+          metadata: { source: "import", locked_price: null },
           product_snapshot: expect.objectContaining({
             variant_id: "var_upgraded",
             variant_title: "Upgraded 2kg",
@@ -472,6 +482,142 @@ medusaIntegrationTestRunner({
         expect(new Date(upcomingCycles[0].scheduled_for).toISOString()).toEqual(
           "2026-05-30T10:00:00.000Z"
         )
+      })
+
+      it("keeps the billing day and the locked price when a month-end renewal is recovered", async () => {
+        const container = getContainer()
+        const renewalModule =
+          container.resolve<RenewalModuleService>(RENEWAL_MODULE)
+        const subscriptionModule =
+          container.resolve<SubscriptionModuleService>(SUBSCRIPTION_MODULE)
+        const lockedPrice = {
+          unit_price: 35,
+          currency_code: "usd",
+          is_tax_inclusive: true,
+        }
+
+        // Billed on the 31st, so February was due on its last day.
+        const subscription = await createSubscriptionSeed(container, {
+          reference: "SUB-DUN-WF-MONTH-END",
+          status: SubscriptionStatus.PAST_DUE,
+          next_renewal_at: new Date("2026-02-28T10:00:00.000Z"),
+        })
+        await subscriptionModule.updateSubscriptions({
+          id: subscription.id,
+          started_at: new Date("2026-01-31T10:00:00.000Z"),
+          metadata: { locked_price: lockedPrice },
+        } as any)
+        const cycle = await createRenewalCycleSeed(container, {
+          subscription_id: subscription.id,
+          status: RenewalCycleStatus.FAILED,
+          scheduled_for: new Date("2026-02-28T10:00:00.000Z"),
+          generated_order_id: "ord_dun_month_end",
+        })
+        const dunningCase = await createDunningCaseSeed(container, {
+          subscription_id: subscription.id,
+          renewal_cycle_id: cycle.id,
+          renewal_order_id: "ord_dun_month_end",
+          status: DunningCaseStatus.AWAITING_MANUAL_RESOLUTION,
+          next_retry_at: null,
+        })
+
+        await markDunningRecoveredWorkflow(container).run({
+          input: {
+            dunning_case_id: dunningCase.id,
+            triggered_by: "admin_user",
+            reason: "customer paid offline",
+          },
+        })
+
+        const updatedSubscription = await subscriptionModule.retrieveSubscription(
+          subscription.id
+        )
+        const upcomingCycles = await renewalModule.listRenewalCycles({
+          subscription_id: subscription.id,
+          status: RenewalCycleStatus.SCHEDULED,
+        } as any)
+
+        expect(
+          new Date(updatedSubscription.next_renewal_at as Date).toISOString()
+        ).toEqual("2026-03-31T10:00:00.000Z")
+        expect(updatedSubscription.metadata).toEqual({
+          locked_price: lockedPrice,
+        })
+        expect(upcomingCycles).toHaveLength(1)
+        expect(new Date(upcomingCycles[0].scheduled_for).toISOString()).toEqual(
+          "2026-03-31T10:00:00.000Z"
+        )
+      })
+
+      it("restores the locked price when marking a case recovered is rolled back", async () => {
+        const container = getContainer()
+        const renewalModule =
+          container.resolve<RenewalModuleService>(RENEWAL_MODULE)
+        const subscriptionModule =
+          container.resolve<SubscriptionModuleService>(SUBSCRIPTION_MODULE)
+        const metadata = {
+          locked_price: {
+            unit_price: 35,
+            currency_code: "usd",
+            is_tax_inclusive: true,
+          },
+        }
+
+        const subscription = await createSubscriptionSeed(container, {
+          reference: "SUB-DUN-WF-ROLLBACK",
+          status: SubscriptionStatus.PAST_DUE,
+          next_renewal_at: new Date("2026-03-30T10:00:00.000Z"),
+        })
+        await subscriptionModule.updateSubscriptions({
+          id: subscription.id,
+          metadata,
+        } as any)
+        const cycle = await createRenewalCycleSeed(container, {
+          subscription_id: subscription.id,
+          status: RenewalCycleStatus.FAILED,
+          scheduled_for: new Date("2026-03-30T10:00:00.000Z"),
+          generated_order_id: "ord_dun_rollback",
+          applied_pending_update_data: {
+            variant_id: "var_upgraded",
+            variant_title: "Upgraded 2kg",
+            frequency_interval: SubscriptionFrequencyInterval.MONTH,
+            frequency_value: 2,
+            effective_at: null,
+          },
+        })
+        const dunningCase = await createDunningCaseSeed(container, {
+          subscription_id: subscription.id,
+          renewal_cycle_id: cycle.id,
+          renewal_order_id: "ord_dun_rollback",
+          status: DunningCaseStatus.AWAITING_MANUAL_RESOLUTION,
+          next_retry_at: null,
+        })
+
+        // Scheduling the next cycle is the step after the one under test.
+        jest
+          .spyOn(renewalModule, "createRenewalCycles")
+          .mockRejectedValue(new Error("cycle storage unavailable"))
+
+        await expect(
+          markDunningRecoveredWorkflow(container).run({
+            input: {
+              dunning_case_id: dunningCase.id,
+              triggered_by: "admin_user",
+            },
+          })
+        ).rejects.toMatchObject({
+          message: expect.stringMatching(/cycle storage unavailable/),
+        })
+
+        const restoredSubscription =
+          await subscriptionModule.retrieveSubscription(subscription.id)
+
+        expect(restoredSubscription).toMatchObject({
+          status: SubscriptionStatus.PAST_DUE,
+          variant_id: subscription.variant_id,
+          frequency_value: 1,
+          metadata,
+        })
       })
 
       it("reschedules retry after a temporary payment failure", async () => {

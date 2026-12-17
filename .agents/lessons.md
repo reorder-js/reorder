@@ -109,6 +109,7 @@ It should be reviewed at the start of a session and updated after fixing any bug
 ### Date Arithmetic at the End of a Month
 
 - **Rule**: Never advance a billing date with `setUTCMonth` or `setUTCFullYear` alone. Use `addSubscriptionCadence` with `getSubscriptionBillingDay`.
+- **Rule**: A renewal succeeds in two places, `processRenewalCycleStep` and `closeRecoveredRenewalCycle`. A change to what a successful renewal writes to the subscription belongs in both, and in the compensation of `markDunningRecoveredStep`.
 - **Context**: JavaScript rolls an invalid day over into the next month, so 31 January plus one month became 3 March: February was never billed and the billing day moved for good. Clamping to the last day is not enough either, because the date then stays on the 28th.
 
 ### Published Package Contents

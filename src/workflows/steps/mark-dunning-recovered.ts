@@ -164,6 +164,7 @@ export const markDunningRecoveredStep = createStep(
             next_renewal_at: toDateOrNull(subscription.next_renewal_at),
             last_renewal_at: toDateOrNull(subscription.last_renewal_at),
             pending_update_data: subscription.pending_update_data,
+            metadata: subscription.metadata,
           }
         : null
 

@@ -12,7 +12,10 @@ import {
   type SubscriptionPendingUpdateData,
   SubscriptionStatus,
 } from "../../modules/subscription/types"
-import { addSubscriptionCadence } from "../../modules/subscription/utils/effective-next-renewal"
+import {
+  addSubscriptionCadence,
+  getSubscriptionBillingDay,
+} from "../../modules/subscription/utils/effective-next-renewal"
 import { ensureRenewalOrderLinks } from "./ensure-renewal-order-links"
 
 export type CloseRecoveredRenewalCycleProductSnapshot = {
@@ -30,11 +33,14 @@ export type CloseRecoveredRenewalCycleSubscription = {
   variant_id: string
   frequency_interval: SubscriptionFrequencyInterval
   frequency_value: number
+  started_at: Date | string
+  trial_ends_at: Date | string | null
   next_renewal_at: Date | string | null
   last_renewal_at: Date | string | null
   cancelled_at: Date | string | null
   product_snapshot: CloseRecoveredRenewalCycleProductSnapshot | null
   pending_update_data: SubscriptionPendingUpdateData | null
+  metadata: Record<string, unknown> | null
 }
 
 export type CloseRecoveredRenewalCycleInput = {
@@ -72,6 +78,7 @@ export type CloseRecoveredRenewalCycleResult = {
     next_renewal_at: Date | null
     last_renewal_at: Date | null
     pending_update_data: SubscriptionPendingUpdateData | null
+    metadata: Record<string, unknown> | null
   } | null
 }
 
@@ -104,7 +111,8 @@ function resolveNextRenewalAt(
  * admin marks the case recovered), mirroring first-attempt renewal success:
  * - ensures renewal_cycle <-> order and subscription <-> order links exist
  * - transitions the cycle to `succeeded` and links `generated_order_id`
- * - applies any `applied_pending_update_data` captured by the failed attempt
+ * - applies any `applied_pending_update_data` captured by the failed attempt,
+ *   which also clears a locked price agreed for the previous plan
  * - advances `next_renewal_at` and `last_renewal_at` without reviving cancelled
  *   subscriptions or moving a later `next_renewal_at` backwards.
  */
@@ -164,6 +172,7 @@ export async function closeRecoveredRenewalCycle(
     next_renewal_at: toDateOrNull(input.subscription.next_renewal_at),
     last_renewal_at: toDateOrNull(input.subscription.last_renewal_at),
     pending_update_data: input.subscription.pending_update_data,
+    metadata: input.subscription.metadata,
   }
 
   await renewalModule.updateRenewalCycles({
@@ -202,7 +211,8 @@ export async function closeRecoveredRenewalCycle(
   const computedNextRenewalAt = addSubscriptionCadence(
     new Date(cycle.scheduled_for),
     nextInterval,
-    nextValue
+    nextValue,
+    getSubscriptionBillingDay(input.subscription)
   )
 
   const shouldClearPendingUpdate =
@@ -229,6 +239,9 @@ export async function closeRecoveredRenewalCycle(
     pending_update_data: shouldClearPendingUpdate
       ? null
       : input.subscription.pending_update_data,
+    ...(appliedPendingChanges && input.subscription.metadata?.locked_price
+      ? { metadata: { ...input.subscription.metadata, locked_price: null } }
+      : {}),
   })
 
   return {
