@@ -1,3 +1,19 @@
+## [1.2.0] - 2026-12-17
+
+### Features
+- **dunning:** add automatic and manual dunning discounts via order credit lines, offer configuration, email notifications, and Admin UI/API support (e0aeb9d, c5d7c03, 97915b2, 4c8e542)
+
+### Fixes
+- **payments:** capture renewal and dunning payments via Medusa `capturePaymentWorkflow` so orders receive `"capture"` transactions, updated `order_summary` paid totals, and `payment.captured` events (bffdbf8, closes #16)
+- **renewals:** preserve month-end billing days across shorter months and scope `medusa plugin:build` output to runtime source files (2419465)
+- **renewals:** reapply subscription discounts on renewal orders with synchronized `order_summary` totals and plan-change snapshot refreshes (10359aa, closes #13)
+- **dunning:** synchronize renewal cycle closure on recovery and block dunning-owned cycles from duplicate renewal retries (513d89c, closes #12)
+- **dunning:** keep attempt timeline and renewal card inside the dunning case detail layout (328015c)
+
+### Chores & Docs
+- **deps:** bump `@medusajs/*` dependencies and peerDependencies to `2.20.1` (8b3c951)
+- **test & docs:** add HTTP integration tests and documentation for dunning discounts, cycle sync, renewal discounts, and payment capture transactions (fa35fd4, 6313cdc, 775f5c9, 30a563c)
+
 ## [1.1.1] - 2026-10-25
 
 ### Fixes
