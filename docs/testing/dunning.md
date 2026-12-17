@@ -86,13 +86,14 @@ Covered through integration tests:
 - `start-dunning` success path
 - idempotent update of an existing case for the same renewal cycle
 - duplicate active case blocked
-- `run-dunning-retry` recovery path
+- `run-dunning-retry` recovery path, including closing the renewal cycle, applying pending plan changes, ensuring order links, advancing the subscription, and scheduling the next cycle
 - `run-dunning-retry` temporary failure and reschedule path
 - max-attempt exhaustion and unrecovered closure
-- manual `mark-recovered`
+- manual `mark-recovered`, including closing the renewal cycle and scheduling the next cycle
 - manual `mark-unrecovered`
 - retry-schedule override
 - dunning read-model query helpers
+- renewal scheduler and `process-renewal-cycle` / `force-renewal-cycle` do not re-run any `failed` cycle that has an associated `dunning_case` (active, `recovered`, or `unrecovered`)
 
 ### Dunning Discount Coverage
 
@@ -157,7 +158,7 @@ The file [dunning-smoke.spec.ts](../../integration-tests/http/dunning-smoke.spec
 
 Covered behavior:
 - a qualifying failed renewal starts dunning
-- successful payment recovery closes the case and restores the subscription to `active`
+- successful payment recovery closes the case, closes the renewal cycle, and restores the subscription to `active` without allowing the scheduler to re-create or double-charge the order
 - unrecovered closure leaves the subscription in `past_due` and preserves the failed renewal outcome
 - active dunning may coexist with cancellation handling on the same subscription without ownership overlap
 

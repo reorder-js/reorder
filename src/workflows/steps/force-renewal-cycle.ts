@@ -8,11 +8,13 @@ import {
   RenewalCycleStatus,
 } from "../../modules/renewal/types"
 import { renewalErrors } from "../../modules/renewal/utils/errors"
+import { findDunningCaseForRenewalCycle } from "../../modules/renewal/utils/dunning-ownership"
 import {
   classifyRenewalFailure,
   createRenewalCorrelationId,
   getRenewalErrorMessage,
   isAlertableRenewalFailure,
+  isBlockedRenewalFailure,
   logRenewalEvent,
 } from "../../modules/renewal/utils/observability"
 import { normalizeActivityLogEvent } from "../../modules/activity-log/utils/normalize-log-event"
@@ -103,6 +105,21 @@ export const forceRenewalCycleStep = createStep(
         )
       }
 
+      if (cycle.status === RenewalCycleStatus.FAILED) {
+        const owningDunningCase = await findDunningCaseForRenewalCycle(
+          container,
+          cycle.id
+        )
+
+        if (owningDunningCase) {
+          throw renewalErrors.dunningOwned(
+            cycle.id,
+            owningDunningCase.id,
+            owningDunningCase.status
+          )
+        }
+      }
+
       await persistSubscriptionLogEvent(container, normalizeActivityLogEvent({
         subscription_id: cycle.subscription_id,
         customer_id: subscription.customer_id ?? null,
@@ -140,17 +157,12 @@ export const forceRenewalCycleStep = createStep(
       })
     } catch (error) {
       const failureKind = classifyRenewalFailure(error)
-      const level =
-        failureKind === "already_processing" || failureKind === "duplicate_execution"
-          ? "warn"
-          : "error"
+      const isBlocked = isBlockedRenewalFailure(failureKind)
+      const level = isBlocked ? "warn" : "error"
 
       logRenewalEvent(logger, level, {
         event: "renewal.force",
-        outcome:
-          failureKind === "already_processing" || failureKind === "duplicate_execution"
-            ? "blocked"
-            : "failed",
+        outcome: isBlocked ? "blocked" : "failed",
         correlation_id: correlationId,
         renewal_cycle_id: cycle.id,
         subscription_id: cycle.subscription_id,
