@@ -113,6 +113,12 @@ type LoadedOrderDetails = {
     id: string
     amount: number | string
   }> | null
+  transactions?: Array<{
+    id: string
+    amount: number | string
+    reference: string | null
+    reference_id: string | null
+  }> | null
 }
 
 async function seedCatalogEnvironment(
@@ -274,9 +280,11 @@ function setupPaymentExecution(
   }
 ) {
   const paymentModule = container.resolve<IPaymentModuleService>(Modules.PAYMENT)
+  let latestPaymentCollectionId = ""
 
   mockCreatePaymentSessionsRun.mockImplementation(
     async ({ input }: { input: { payment_collection_id: string } }) => {
+      latestPaymentCollectionId = input.payment_collection_id
       const paymentCollection = await paymentModule.retrievePaymentCollection(
         input.payment_collection_id
       )
@@ -309,6 +317,7 @@ function setupPaymentExecution(
         id: `pay_${Date.now()}`,
         amount,
         currency_code: options.currency_code,
+        payment_collection_id: latestPaymentCollectionId,
       } as unknown as Awaited<
         ReturnType<IPaymentModuleService["authorizePaymentSession"]>
       >
@@ -317,10 +326,21 @@ function setupPaymentExecution(
   const captureSpy = jest
     .spyOn(paymentModule, "capturePayment")
     .mockImplementation(async ({ payment_id, amount }) => {
+      const numericAmount = Number(amount ?? 0)
+      const captureId = `cap_${Date.now()}_${Math.random().toString(16).slice(2, 8)}`
+
       return {
         id: payment_id,
-        amount,
+        amount: numericAmount,
         currency_code: options.currency_code,
+        payment_collection_id: latestPaymentCollectionId,
+        captures: [
+          {
+            id: captureId,
+            amount: numericAmount,
+            raw_amount: { value: String(numericAmount), precision: 20 },
+          },
+        ],
       } as unknown as Awaited<
         ReturnType<IPaymentModuleService["capturePayment"]>
       >
@@ -372,6 +392,10 @@ async function loadOrderDetails(
       "items.adjustments.is_tax_inclusive",
       "payment_collections.id",
       "payment_collections.amount",
+      "transactions.id",
+      "transactions.amount",
+      "transactions.reference",
+      "transactions.reference_id",
     ],
     filters: {
       id: [orderId],
@@ -506,6 +530,13 @@ medusaIntegrationTestRunner({
         expect(Number(summaryTotals?.original_order_total)).toBe(100)
         expect(Number(summaryTotals?.current_order_total)).toBe(90)
         expect(Number(summaryTotals?.accounting_total)).toBe(90)
+        expect(Number(summaryTotals?.paid_total)).toBe(90)
+        expect(Number(summaryTotals?.pending_difference)).toBe(0)
+        const captureTx = order.transactions?.find(
+          (tx) => tx.reference === "capture"
+        )
+        expect(captureTx).toBeDefined()
+        expect(Number(captureTx?.amount)).toBe(90)
 
         const adminOrderRes = await api.get(`/admin/orders/${orderId}`, {
           headers: adminHeaders,
@@ -1281,6 +1312,19 @@ medusaIntegrationTestRunner({
 
         const closedCycle = await renewalModule.retrieveRenewalCycle(cycle.id)
         expect(closedCycle.status).toBe(RenewalCycleStatus.SUCCEEDED)
+        expect(closedCycle.generated_order_id).toBeTruthy()
+
+        const recoveredOrder = await loadOrderDetails(
+          container,
+          closedCycle.generated_order_id!
+        )
+        const recoveredCaptureTx = recoveredOrder.order.transactions?.find(
+          (tx) => tx.reference === "capture"
+        )
+        expect(recoveredCaptureTx).toBeDefined()
+        expect(Number(recoveredCaptureTx?.amount)).toBe(75)
+        expect(Number(recoveredOrder.summaryTotals?.paid_total)).toBe(75)
+        expect(Number(recoveredOrder.summaryTotals?.pending_difference)).toBe(0)
 
         const recoveredSubscription =
           await subscriptionModule.retrieveSubscription(subscription.id)

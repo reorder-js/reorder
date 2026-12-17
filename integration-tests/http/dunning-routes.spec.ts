@@ -19,6 +19,7 @@ import {
 
 const mockCreateOrUpdateOrderPaymentCollectionRun = jest.fn()
 const mockCreatePaymentSessionsRun = jest.fn()
+const mockCapturePaymentRun = jest.fn()
 
 jest.mock("@medusajs/medusa/core-flows", () => {
   const actual = jest.requireActual("@medusajs/medusa/core-flows")
@@ -30,6 +31,9 @@ jest.mock("@medusajs/medusa/core-flows", () => {
     }),
     createPaymentSessionsWorkflow: () => ({
       run: mockCreatePaymentSessionsRun,
+    }),
+    capturePaymentWorkflow: () => ({
+      run: mockCapturePaymentRun,
     }),
   }
 })
@@ -45,6 +49,11 @@ medusaIntegrationTestRunner({
       beforeEach(() => {
         jest.restoreAllMocks()
         jest.clearAllMocks()
+        mockCapturePaymentRun.mockImplementation(
+          async ({ input }: { input: { payment_id: string; amount?: unknown } }) => ({
+            result: { id: input.payment_id, amount: input.amount },
+          })
+        )
       })
 
       it("lists dunning cases and returns detail", async () => {

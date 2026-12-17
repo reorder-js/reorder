@@ -7,6 +7,7 @@ import { BigNumberInput } from "@medusajs/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { createStep, StepResponse } from "@medusajs/framework/workflows-sdk"
 import {
+  capturePaymentWorkflow,
   createOrderWorkflow,
   createOrUpdateOrderPaymentCollectionWorkflow,
   createPaymentSessionsWorkflow,
@@ -575,9 +576,11 @@ async function createRenewalOrder(
 
     if (payment?.id) {
       try {
-        await paymentModule.capturePayment({
-          payment_id: payment.id,
-          amount: payment.amount,
+        await capturePaymentWorkflow(container).run({
+          input: {
+            payment_id: payment.id,
+            amount: payment.amount,
+          },
         })
       } catch (error) {
         throw createPaymentQualifiedRenewalError(

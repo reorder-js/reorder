@@ -52,6 +52,7 @@ import { createPlanOfferSeed } from "../helpers/plan-offer-fixtures"
 // tests assert the amount the renewal order actually asks for.
 const mockCreateOrUpdateOrderPaymentCollectionRun = jest.fn()
 const mockCreatePaymentSessionsRun = jest.fn()
+const mockCapturePaymentRun = jest.fn()
 
 jest.mock("@medusajs/medusa/core-flows", () => {
   const actual = jest.requireActual("@medusajs/medusa/core-flows")
@@ -63,6 +64,9 @@ jest.mock("@medusajs/medusa/core-flows", () => {
     }),
     createPaymentSessionsWorkflow: () => ({
       run: mockCreatePaymentSessionsRun,
+    }),
+    capturePaymentWorkflow: () => ({
+      run: mockCapturePaymentRun,
     }),
   }
 })
@@ -251,9 +255,11 @@ function mockPaymentProvider(
     jest
       .spyOn(paymentModule, "authorizePaymentSession")
       .mockImplementation(async () => ({ id: "pay_dunning_discount" }) as PaymentDTO)
-    jest
-      .spyOn(paymentModule, "capturePayment")
-      .mockImplementation(async () => ({ id: "pay_dunning_discount" }) as PaymentDTO)
+    mockCapturePaymentRun.mockImplementation(
+      async ({ input }: { input: { payment_id: string; amount?: unknown } }) => ({
+        result: { id: input.payment_id, amount: input.amount },
+      })
+    )
 
     return
   }

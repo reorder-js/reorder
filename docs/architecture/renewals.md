@@ -244,6 +244,7 @@ It is responsible for:
 - updating cycle status
 - creating the renewal order when applicable and immediately linking it to both the cycle and subscription
 - applying the subscription discount adjustment (`code: "subscription_discount"`, `is_tax_inclusive: true`, calculated from line `original_total`) based on the effective `pricing_snapshot` and synchronizing persisted `order_summary` totals before loading the order total for payment collection
+- authorizing the renewal payment session and capturing through Medusa's `capturePaymentWorkflow` so `"capture"` `order_transaction` rows, `order_summary.paid_total`, and `payment.captured` events stay in sync
 - starting `Dunning` when payment-qualified renewal failures happen after order creation
 - updating subscription cadence and snapshots
 - recording success or failure

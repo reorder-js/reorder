@@ -79,6 +79,7 @@ Current files:
 - [renewals-admin-flow.spec.ts](../../integration-tests/http/renewals-admin-flow.spec.ts)
 - [renewals-smoke.spec.ts](../../integration-tests/http/renewals-smoke.spec.ts)
 - [renewals-subscription-discount.spec.ts](../../integration-tests/http/renewals-subscription-discount.spec.ts)
+- [payment-capture-transactions.spec.ts](../../integration-tests/http/payment-capture-transactions.spec.ts)
 
 This layer is the main protection for the implemented Admin behavior and the renewal execution boundary.
 
@@ -139,6 +140,7 @@ Covered through integration tests:
 - approval required, approved, and rejected transitions
 - force execution route and workflow behavior
 - renewal order subscription discount application (tax-inclusive and tax-exclusive percentage discounts, fixed discounts capped at line total, multi-quantity items, zero-discount snapshots, idempotency, `order_summary` synchronization, plan-change `pricing_snapshot` recalculation, and dunning failure/recovery retention)
+- `capturePaymentWorkflow` integration for renewal and dunning captures (`order.transactions` `"capture"` entries, `order_summary.paid_total` / `pending_difference`, `payment.captured` emission, auto-capture idempotency, and capture failure handling)
 - month-end billing day preservation across shorter months (for both `started_at` and `trial_ends_at` anchors) and `effective_scheduled_for` projection when `skip_next_cycle` is enabled
 
 ### Admin API Coverage

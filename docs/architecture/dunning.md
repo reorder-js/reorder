@@ -256,7 +256,7 @@ It is responsible for:
 - creating a new `DunningAttempt`
 - reusing the renewal order payment context
 - creating a new payment session
-- authorizing and capturing payment
+- authorizing and capturing payment via Medusa's `capturePaymentWorkflow` (writing the `"capture"` `order_transaction`, updating `order_summary.paid_total`, and emitting `payment.captured`)
 - applying a dunning discount when one is due (see [Dunning Discounts](#dunning-discounts))
 - transitioning the case to `recovered`, `retry_scheduled`, or `unrecovered`
 - restoring the subscription to `active` on recovery

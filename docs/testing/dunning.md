@@ -54,6 +54,7 @@ Current files:
 - [dunning-routes.spec.ts](../../integration-tests/http/dunning-routes.spec.ts)
 - [dunning-smoke.spec.ts](../../integration-tests/http/dunning-smoke.spec.ts)
 - [dunning-discounts.spec.ts](../../integration-tests/http/dunning-discounts.spec.ts)
+- [payment-capture-transactions.spec.ts](../../integration-tests/http/payment-capture-transactions.spec.ts)
 
 This layer is the main protection for the implemented dunning behavior.
 
@@ -86,7 +87,7 @@ Covered through integration tests:
 - `start-dunning` success path
 - idempotent update of an existing case for the same renewal cycle
 - duplicate active case blocked
-- `run-dunning-retry` recovery path, including closing the renewal cycle, applying pending plan changes, ensuring order links, advancing the subscription, and scheduling the next cycle
+- `run-dunning-retry` recovery path, including closing the renewal cycle, applying pending plan changes, ensuring order links, recording `"capture"` `order_transaction` + `order_summary` totals via `capturePaymentWorkflow`, preserving serialized workflow capture errors, advancing the subscription, and scheduling the next cycle
 - `run-dunning-retry` temporary failure and reschedule path
 - max-attempt exhaustion and unrecovered closure
 - manual `mark-recovered`, including closing the renewal cycle and scheduling the next cycle

@@ -22,7 +22,7 @@ The plugin is payment provider agnostic. It never talks to a payment service dir
 All payment operations go through the Medusa Payment Module:
 - account holders link a Medusa customer to a customer record in the payment service
 - `listPaymentMethods` returns the payment methods saved for an account holder
-- payment sessions and `authorizePaymentSession` / `capturePayment` perform the charge
+- payment sessions, `authorizePaymentSession`, and `capturePaymentWorkflow` perform the charge and record order capture transactions
 
 Any payment provider implementing that interface works. The Stripe Module Provider (`pp_stripe_stripe`) does, and is the provider this area is primarily exercised with.
 
@@ -63,7 +63,7 @@ Checkout fails with a validation error when neither is available, because a subs
 1. create or update the order payment collection
 2. create a payment session for `payment_provider_id` with `payment_method`, `off_session: true`, `confirm: true` and `capture_method: "automatic"`
 3. authorize the payment session
-4. capture the payment
+4. capture the payment through Medusa's `capturePaymentWorkflow` (which records the capture, writes the `"capture"` `order_transaction`, updates `order_summary` totals, and emits `payment.captured`)
 
 A missing `payment_provider_id` or `payment_method_reference` fails the cycle before any charge is attempted.
 

@@ -8,6 +8,7 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { createStep, StepResponse } from "@medusajs/framework/workflows-sdk"
 import { BigNumberInput } from "@medusajs/types"
 import {
+  capturePaymentWorkflow,
   createOrUpdateOrderPaymentCollectionWorkflow,
   createPaymentSessionsWorkflow,
 } from "@medusajs/medusa/core-flows"
@@ -347,8 +348,7 @@ function classifyPaymentRetryFailure(
   error: unknown,
   paymentSessionStatus?: string | null
 ): PaymentRetryOutcome {
-  const message =
-    error instanceof Error ? error.message : "Dunning payment retry failed"
+  const message = getDunningErrorMessage(error)
   const normalizedMessage = message.toLowerCase()
   const normalizedStatus = String(paymentSessionStatus ?? "").toLowerCase()
   const normalizedErrorCode = readPaymentErrorCode(error)
@@ -424,8 +424,8 @@ function classifyPaymentRetryFailure(
   }
 }
 
-function readPaymentErrorCode(error: unknown) {
-  if (!error || typeof error !== "object") {
+function readPaymentErrorCode(error: unknown, depth = 0): string | null {
+  if (!error || typeof error !== "object" || depth > 3) {
     return null
   }
 
@@ -433,6 +433,8 @@ function readPaymentErrorCode(error: unknown) {
   const candidates = [
     record.code,
     record.decline_code,
+    record.error,
+    record.details,
     (record.cause as Record<string, unknown> | undefined)?.code,
     (record.cause as Record<string, unknown> | undefined)?.decline_code,
     (record.payment_intent as Record<string, unknown> | undefined)?.last_payment_error,
@@ -445,6 +447,16 @@ function readPaymentErrorCode(error: unknown) {
 
     if (value) {
       return value
+    }
+  }
+
+  for (const nestedRecord of [record.error, record.cause, record.details]) {
+    if (nestedRecord && typeof nestedRecord === "object") {
+      const nestedCode = readPaymentErrorCode(nestedRecord, depth + 1)
+
+      if (nestedCode) {
+        return nestedCode
+      }
     }
   }
 
@@ -559,9 +571,11 @@ async function executePaymentRetry(
       }
     }
 
-    await paymentModule.capturePayment({
-      payment_id: payment.id,
-      amount: payment.amount,
+    await capturePaymentWorkflow(container).run({
+      input: {
+        payment_id: payment.id,
+        amount: payment.amount,
+      },
     })
 
     return {

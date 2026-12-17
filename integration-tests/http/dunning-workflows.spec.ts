@@ -33,6 +33,7 @@ import {
 
 const mockCreateOrUpdateOrderPaymentCollectionRun = jest.fn()
 const mockCreatePaymentSessionsRun = jest.fn()
+const mockCapturePaymentRun = jest.fn()
 
 jest.mock("@medusajs/medusa/core-flows", () => {
   const actual = jest.requireActual("@medusajs/medusa/core-flows")
@@ -44,6 +45,9 @@ jest.mock("@medusajs/medusa/core-flows", () => {
     }),
     createPaymentSessionsWorkflow: () => ({
       run: mockCreatePaymentSessionsRun,
+    }),
+    capturePaymentWorkflow: () => ({
+      run: mockCapturePaymentRun,
     }),
   }
 })
@@ -59,6 +63,11 @@ medusaIntegrationTestRunner({
       beforeEach(() => {
         jest.restoreAllMocks()
         jest.clearAllMocks()
+        mockCapturePaymentRun.mockImplementation(
+          async ({ input }: { input: { payment_id: string; amount?: unknown } }) => ({
+            result: { id: input.payment_id, amount: input.amount },
+          })
+        )
       })
 
       it("starts dunning successfully and marks subscription as past due", async () => {
@@ -918,6 +927,86 @@ medusaIntegrationTestRunner({
         expect(new Date(upcomingCycles[0].scheduled_for).toISOString()).toEqual(
           "2026-03-31T10:00:00.000Z"
         )
+      })
+
+      it("preserves serialized workflow error message and code when capturePaymentWorkflow rejects", async () => {
+        const container = getContainer()
+        const dunningModule =
+          container.resolve<DunningModuleService>(DUNNING_MODULE)
+        const paymentModule =
+          container.resolve<IPaymentModuleService>(Modules.PAYMENT)
+        const query = container.resolve<any>(ContainerRegistrationKeys.QUERY)
+        const originalGraph = query.graph.bind(query)
+
+        const subscription = await createSubscriptionSeed(container, {
+          reference: "SUB-DUN-WF-CAP-ERR",
+          status: SubscriptionStatus.PAST_DUE,
+        })
+        const cycle = await createRenewalCycleSeed(container, {
+          subscription_id: subscription.id,
+          status: RenewalCycleStatus.FAILED,
+          generated_order_id: "ord_dun_cap_err",
+        })
+        const dunningCase = await createDunningCaseSeed(container, {
+          subscription_id: subscription.id,
+          renewal_cycle_id: cycle.id,
+          renewal_order_id: "ord_dun_cap_err",
+          status: DunningCaseStatus.RETRY_SCHEDULED,
+          attempt_count: 0,
+          max_attempts: 3,
+          retry_schedule: defaultRetrySchedule,
+          next_retry_at: new Date("2026-03-30T10:00:00.000Z"),
+        })
+
+        mockCreateOrUpdateOrderPaymentCollectionRun.mockResolvedValue({
+          result: [{ id: "paycol_cap_err" }],
+        })
+        mockCreatePaymentSessionsRun.mockResolvedValue({
+          result: { id: "payses_cap_err", context: {}, status: "authorized" },
+        })
+        jest.spyOn(query, "graph").mockImplementation(async (input: any) => {
+          if (input.entity === "order") {
+            return {
+              data: [{ id: "ord_dun_cap_err", total: 129 }],
+            }
+          }
+
+          return originalGraph(input)
+        })
+        jest
+          .spyOn(paymentModule, "authorizePaymentSession")
+          .mockResolvedValue({ id: "pay_cap_err", amount: 129 } as any)
+        jest.spyOn(paymentModule, "listPaymentSessions").mockResolvedValue([
+          { id: "payses_cap_err", status: "authorized" },
+        ] as any)
+        mockCapturePaymentRun.mockRejectedValueOnce({
+          message: "Card declined during capture",
+          error: { code: "insufficient_funds" },
+        })
+
+        const { result } = await runDunningRetryWorkflow(container).run({
+          input: {
+            dunning_case_id: dunningCase.id,
+            now: "2026-03-30T10:00:00.000Z",
+          },
+        })
+
+        const updatedCase = await dunningModule.retrieveDunningCase(dunningCase.id)
+        const attempts = await dunningModule.listDunningAttempts({
+          dunning_case_id: dunningCase.id,
+        } as any)
+
+        expect(result.outcome).toEqual("retry_scheduled")
+        expect(updatedCase).toMatchObject({
+          status: DunningCaseStatus.RETRY_SCHEDULED,
+          last_payment_error_code: "insufficient_funds",
+          last_payment_error_message: "Card declined during capture",
+        })
+        expect(attempts[0]).toMatchObject({
+          status: DunningAttemptStatus.FAILED,
+          error_code: "insufficient_funds",
+          error_message: "Card declined during capture",
+        })
       })
     })
   },
