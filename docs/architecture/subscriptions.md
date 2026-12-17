@@ -140,6 +140,8 @@ Read models now expose both:
 - `next_renewal_at` as the technical billing anchor used by renewal processing
 - `effective_next_renewal_at` as the projected next delivery shown in Admin and Storefront when `skip_next_cycle` is enabled
 
+Both `create-subscription-from-cart` (first cadence calculation) and `effective_next_renewal_at` projections use `addSubscriptionCadence` with `getSubscriptionBillingDay` (`trial_ends_at` when valid, otherwise `started_at`), so shorter months clamp to month-end and later longer months return to the subscription's billing day (`31 Jan -> 28 Feb -> 31 Mar`).
+
 ## 4. Write Path
 
 All state-changing operations are routed through workflows.

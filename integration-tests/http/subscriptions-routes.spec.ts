@@ -1,13 +1,23 @@
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import path from "path"
+import { Modules } from "@medusajs/framework/utils"
+import { SUBSCRIPTION_MODULE } from "../../src/modules/subscription"
+import type SubscriptionModuleService from "../../src/modules/subscription/service"
 import {
   createAdminAuthHeaders,
   createPlanOfferSeed,
   createProductWithVariant,
   createSubscriptionSeed,
 } from "../helpers/plan-offer-fixtures"
+import {
+  createCustomer,
+  createStoreCustomerAuthHeaders,
+} from "../helpers/subscription-fixtures"
 import { PlanOfferScope } from "../../src/modules/plan-offer/types"
-import { SubscriptionStatus } from "../../src/modules/subscription/types"
+import {
+  SubscriptionFrequencyInterval,
+  SubscriptionStatus,
+} from "../../src/modules/subscription/types"
 
 medusaIntegrationTestRunner({
   medusaConfigFile: path.resolve(process.cwd(), "integration-tests"),
@@ -311,6 +321,65 @@ medusaIntegrationTestRunner({
           response: {
             status: 400,
           },
+        })
+      })
+    })
+
+    describe("store subscriptions endpoints", () => {
+      it("projects month-end effective_next_renewal_at on customer list and detail endpoints", async () => {
+        const container = getContainer()
+        const subscriptionModule =
+          container.resolve<SubscriptionModuleService>(SUBSCRIPTION_MODULE)
+        const apiKeyModule = container.resolve<any>(Modules.API_KEY)
+
+        const customer = await createCustomer(container, {
+          email: "store-month-end@example.com",
+        })
+        const publishableKey = await apiKeyModule.createApiKeys({
+          title: "Store Month-End Key",
+          type: "publishable",
+          created_by: "test",
+        })
+        const storeHeaders = {
+          ...(await createStoreCustomerAuthHeaders(container, customer)),
+          "x-publishable-api-key": publishableKey.token,
+        }
+
+        const subscription = await createSubscriptionSeed(container, {
+          reference: "SUB-STORE-MONTH-END",
+          customer_id: customer.id,
+          status: SubscriptionStatus.ACTIVE,
+          frequency_interval: SubscriptionFrequencyInterval.MONTH,
+          frequency_value: 1,
+          skip_next_cycle: true,
+          next_renewal_at: new Date("2026-02-28T10:00:00.000Z"),
+        })
+        await subscriptionModule.updateSubscriptions({
+          id: subscription.id,
+          started_at: new Date("2026-01-31T10:00:00.000Z"),
+        } as any)
+
+        const listResponse = await api.get("/store/customers/me/subscriptions", {
+          headers: storeHeaders,
+        })
+        const detailResponse = await api.get(
+          `/store/customers/me/subscriptions/${subscription.id}`,
+          { headers: storeHeaders }
+        )
+
+        expect(listResponse.status).toEqual(200)
+        expect(listResponse.data.subscriptions).toHaveLength(1)
+        expect(listResponse.data.subscriptions[0]).toMatchObject({
+          id: subscription.id,
+          next_renewal_at: "2026-02-28T10:00:00.000Z",
+          effective_next_renewal_at: "2026-03-31T10:00:00.000Z",
+        })
+
+        expect(detailResponse.status).toEqual(200)
+        expect(detailResponse.data.subscription).toMatchObject({
+          id: subscription.id,
+          next_renewal_at: "2026-02-28T10:00:00.000Z",
+          effective_next_renewal_at: "2026-03-31T10:00:00.000Z",
         })
       })
     })

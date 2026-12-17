@@ -62,6 +62,7 @@ Purpose:
 Current files:
 - [service.spec.ts](../../src/modules/subscription/__tests__/service.spec.ts)
 - [payment-methods.spec.ts](../../src/modules/subscription/__tests__/payment-methods.spec.ts)
+- [effective-next-renewal.spec.ts](../../src/modules/subscription/__tests__/effective-next-renewal.spec.ts)
 This layer is the right place for:
 - service creation/update behavior
 - module-level persistence behavior
@@ -137,6 +138,7 @@ Covered through integration tests:
 - schedule plan change workflow
 - update shipping address workflow
 - update payment method workflow and payment provider isolation
+- month-end billing day preservation across Admin/Store `effective_next_renewal_at` projections, order subscription summary, and `skip-next-delivery` activity logs
 - invalid state transitions
 
 ### Admin API Coverage

@@ -115,3 +115,13 @@ It should be reviewed at the start of a session and updated after fixing any bug
 
 - **Rule**: Always run `corepack yarn build` before `corepack yarn test:integration:http` (or targeted HTTP Jest tests) because `integration-tests/medusa-config.ts` loads the plugin from `.medusa/server` via `package.json` `exports`, not directly from `src/`.
 - **Context**: Running HTTP integration specs after editing `src/` without rebuilding executes stale compiled workflows in `.medusa/server`.
+
+### Date Arithmetic at the End of a Month
+
+- **Rule**: Never advance a subscription billing date with raw `setUTCMonth` or `setUTCFullYear`. Use `addSubscriptionCadence` with `getSubscriptionBillingDay`, and keep both `processRenewalCycleStep` and `closeRecoveredRenewalCycle` (plus Admin/Store `getEffectiveNextRenewalAt` read models) passing `started_at` and `trial_ends_at`.
+- **Context**: JavaScript overflows invalid day-of-month values into the next month (`31 Jan + 1 month -> 3 Mar`), skipping February and permanently drifting the billing day; clamping alone would stay stuck on the 28th.
+
+### Keep Non-Runtime Files Out of `medusa plugin:build` Output via `tsconfig.json`
+
+- **Rule**: Medusa's `Compiler.buildPluginBackend` compiles everything matched by root `tsconfig.json` except `["integration-tests", "test", "unit-tests", "src/admin"]`. Keep root `tsconfig.json` scoped to production source (`"include": ["src/**/*", ".medusa/types/*"]`, excluding `**/*.spec.ts`, `**/*.test.ts`, and `src/**/__tests__`) so `package.json` stays on the standard `"files": [".medusa/server"]` without shipping `scripts/` (such as `wipe-test-data.js`), `e2e/`, or unit tests; use `tsconfig.typecheck.json` (`corepack yarn typecheck`) to type-check scripts and E2E files.
+- **Context**: With `"include": ["**/*"]` in `tsconfig.json`, `medusa plugin:build` emitted `scripts/`, `e2e/`, `playwright.config.js`, and `*.spec.js` into `.medusa/server/`.

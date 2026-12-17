@@ -1,14 +1,18 @@
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import path from "path"
 import {
+  getAdminOrderSubscriptionSummary,
   getAdminSubscriptionDetail,
   listAdminSubscriptions,
 } from "../../src/modules/subscription/utils/admin-query"
+import { SUBSCRIPTION_MODULE } from "../../src/modules/subscription"
+import type SubscriptionModuleService from "../../src/modules/subscription/service"
 import {
   cancelSubscriptionWorkflow,
   pauseSubscriptionWorkflow,
   resumeSubscriptionWorkflow,
   scheduleSubscriptionPlanChangeWorkflow,
+  skipNextDeliveryWorkflow,
   updateSubscriptionShippingAddressWorkflow,
 } from "../../src/workflows"
 import {
@@ -18,7 +22,7 @@ import {
   createSubscriptionSeed,
   updateCustomer,
 } from "../helpers/plan-offer-fixtures"
-import { Modules } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import {
   PlanOfferFrequencyInterval,
   PlanOfferScope,
@@ -420,6 +424,88 @@ medusaIntegrationTestRunner({
         expect(logs[0].new_state).not.toHaveProperty("address_1")
         expect(logs[0].new_state).not.toHaveProperty("postal_code")
         expect(logs[0].new_state).not.toHaveProperty("phone")
+      })
+
+      it("projects month-end effective_next_renewal_at across admin read models, order summary, and skip-next-delivery logs", async () => {
+        const container = getContainer()
+        const subscriptionModule =
+          container.resolve<SubscriptionModuleService>(SUBSCRIPTION_MODULE)
+        const activityLogModule =
+          container.resolve<ActivityLogModuleService>(ACTIVITY_LOG_MODULE)
+        const orderModule = container.resolve<any>(Modules.ORDER)
+        const link = container.resolve<any>(ContainerRegistrationKeys.LINK)
+
+        const subscription = await createSubscriptionSeed(container, {
+          reference: "SUB-WF-MONTH-END-SKIP",
+          status: SubscriptionStatus.ACTIVE,
+          frequency_interval: SubscriptionFrequencyInterval.MONTH,
+          frequency_value: 1,
+          next_renewal_at: new Date("2026-02-28T10:00:00.000Z"),
+        })
+        await subscriptionModule.updateSubscriptions({
+          id: subscription.id,
+          started_at: new Date("2026-01-31T10:00:00.000Z"),
+        } as any)
+
+        const createdOrder = await orderModule.createOrders({
+          currency_code: "pln",
+          email: "month-end@example.com",
+          items: [{ title: "Coffee", quantity: 1, unit_price: 50 }],
+        })
+        await link.create({
+          [SUBSCRIPTION_MODULE]: { subscription_id: subscription.id },
+          [Modules.ORDER]: { order_id: createdOrder.id },
+        })
+
+        await skipNextDeliveryWorkflow(container).run({
+          input: {
+            id: subscription.id,
+            triggered_by: "cust_month_end",
+          },
+        })
+
+        const listResponse = await listAdminSubscriptions(container, {
+          limit: 10,
+          offset: 0,
+          q: "SUB-WF-MONTH-END-SKIP",
+        })
+        const detailResponse = await getAdminSubscriptionDetail(
+          container,
+          subscription.id
+        )
+        const orderSummary = await getAdminOrderSubscriptionSummary(
+          container,
+          createdOrder.id
+        )
+
+        expect(
+          new Date(
+            listResponse.subscriptions[0].effective_next_renewal_at as string
+          ).toISOString()
+        ).toEqual("2026-03-31T10:00:00.000Z")
+        expect(
+          new Date(
+            detailResponse.subscription.effective_next_renewal_at as string
+          ).toISOString()
+        ).toEqual("2026-03-31T10:00:00.000Z")
+        expect(
+          new Date(
+            orderSummary.summary.subscription!.effective_next_renewal_at as string
+          ).toISOString()
+        ).toEqual("2026-03-31T10:00:00.000Z")
+
+        const skipLogs = await activityLogModule.listSubscriptionLogs({
+          subscription_id: subscription.id,
+          event_type: ActivityLogEventType.SUBSCRIPTION_NEXT_DELIVERY_SKIPPED,
+        } as any)
+
+        expect(skipLogs).toHaveLength(1)
+        expect(skipLogs[0].new_state).toMatchObject({
+          effective_next_renewal_at: "2026-03-31T10:00:00.000Z",
+        })
+        expect(skipLogs[0].metadata).toMatchObject({
+          effective_at: "2026-03-31T10:00:00.000Z",
+        })
       })
     })
   },

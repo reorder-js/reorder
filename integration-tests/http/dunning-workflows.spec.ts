@@ -783,6 +783,142 @@ medusaIntegrationTestRunner({
         })
         expect(detailResponse.dunning_case.attempts).toHaveLength(1)
       })
+
+      it("keeps the billing day when runDunningRetryWorkflow recovers a month-end renewal", async () => {
+        const container = getContainer()
+        const renewalModule =
+          container.resolve<RenewalModuleService>(RENEWAL_MODULE)
+        const subscriptionModule =
+          container.resolve<SubscriptionModuleService>(SUBSCRIPTION_MODULE)
+        const paymentModule =
+          container.resolve<IPaymentModuleService>(Modules.PAYMENT)
+        const query = container.resolve<any>(ContainerRegistrationKeys.QUERY)
+        const originalGraph = query.graph.bind(query)
+
+        const subscription = await createSubscriptionSeed(container, {
+          reference: "SUB-DUN-WF-MONTH-RETRY",
+          status: SubscriptionStatus.PAST_DUE,
+          next_renewal_at: new Date("2026-02-28T10:00:00.000Z"),
+        })
+        await subscriptionModule.updateSubscriptions({
+          id: subscription.id,
+          started_at: new Date("2026-01-31T10:00:00.000Z"),
+        } as any)
+        const cycle = await createRenewalCycleSeed(container, {
+          subscription_id: subscription.id,
+          status: RenewalCycleStatus.FAILED,
+          scheduled_for: new Date("2026-02-28T10:00:00.000Z"),
+          generated_order_id: "ord_dun_month_retry",
+        })
+        const dunningCase = await createDunningCaseSeed(container, {
+          subscription_id: subscription.id,
+          renewal_cycle_id: cycle.id,
+          renewal_order_id: "ord_dun_month_retry",
+          status: DunningCaseStatus.RETRY_SCHEDULED,
+          attempt_count: 0,
+          max_attempts: 3,
+          retry_schedule: defaultRetrySchedule,
+          next_retry_at: new Date("2026-03-02T10:00:00.000Z"),
+        })
+
+        mockCreateOrUpdateOrderPaymentCollectionRun.mockResolvedValue({
+          result: { id: "paycol_month_retry" },
+        })
+        mockCreatePaymentSessionsRun.mockResolvedValue({
+          result: { id: "payses_month_retry", context: {}, status: "pending" },
+        })
+        jest.spyOn(query, "graph").mockImplementation(async (input: any) => {
+          if (input.entity === "order") {
+            return {
+              data: [{ id: "ord_dun_month_retry", total: 129 }],
+            }
+          }
+
+          return originalGraph(input)
+        })
+        jest
+          .spyOn(paymentModule, "authorizePaymentSession")
+          .mockResolvedValue({ id: "pay_month_retry", amount: 129 } as any)
+        jest
+          .spyOn(paymentModule, "capturePayment")
+          .mockResolvedValue({ id: "pay_month_retry" } as any)
+
+        await runDunningRetryWorkflow(container).run({
+          input: {
+            dunning_case_id: dunningCase.id,
+            now: "2026-03-02T10:00:00.000Z",
+          },
+        })
+
+        const updatedSubscription =
+          await subscriptionModule.retrieveSubscription(subscription.id)
+        const upcomingCycles = await renewalModule.listRenewalCycles({
+          subscription_id: subscription.id,
+          status: RenewalCycleStatus.SCHEDULED,
+        } as any)
+
+        expect(
+          new Date(updatedSubscription.next_renewal_at as Date).toISOString()
+        ).toEqual("2026-03-31T10:00:00.000Z")
+        expect(upcomingCycles).toHaveLength(1)
+        expect(new Date(upcomingCycles[0].scheduled_for).toISOString()).toEqual(
+          "2026-03-31T10:00:00.000Z"
+        )
+      })
+
+      it("keeps the billing day when markDunningRecoveredWorkflow recovers a month-end renewal", async () => {
+        const container = getContainer()
+        const renewalModule =
+          container.resolve<RenewalModuleService>(RENEWAL_MODULE)
+        const subscriptionModule =
+          container.resolve<SubscriptionModuleService>(SUBSCRIPTION_MODULE)
+
+        const subscription = await createSubscriptionSeed(container, {
+          reference: "SUB-DUN-WF-MONTH-MANUAL",
+          status: SubscriptionStatus.PAST_DUE,
+          next_renewal_at: new Date("2026-02-28T10:00:00.000Z"),
+        })
+        await subscriptionModule.updateSubscriptions({
+          id: subscription.id,
+          started_at: new Date("2026-01-31T10:00:00.000Z"),
+        } as any)
+        const cycle = await createRenewalCycleSeed(container, {
+          subscription_id: subscription.id,
+          status: RenewalCycleStatus.FAILED,
+          scheduled_for: new Date("2026-02-28T10:00:00.000Z"),
+          generated_order_id: "ord_dun_month_manual",
+        })
+        const dunningCase = await createDunningCaseSeed(container, {
+          subscription_id: subscription.id,
+          renewal_cycle_id: cycle.id,
+          renewal_order_id: "ord_dun_month_manual",
+          status: DunningCaseStatus.AWAITING_MANUAL_RESOLUTION,
+          next_retry_at: null,
+        })
+
+        await markDunningRecoveredWorkflow(container).run({
+          input: {
+            dunning_case_id: dunningCase.id,
+            triggered_by: "admin_user",
+            reason: "customer paid offline",
+          },
+        })
+
+        const updatedSubscription =
+          await subscriptionModule.retrieveSubscription(subscription.id)
+        const upcomingCycles = await renewalModule.listRenewalCycles({
+          subscription_id: subscription.id,
+          status: RenewalCycleStatus.SCHEDULED,
+        } as any)
+
+        expect(
+          new Date(updatedSubscription.next_renewal_at as Date).toISOString()
+        ).toEqual("2026-03-31T10:00:00.000Z")
+        expect(upcomingCycles).toHaveLength(1)
+        expect(new Date(upcomingCycles[0].scheduled_for).toISOString()).toEqual(
+          "2026-03-31T10:00:00.000Z"
+        )
+      })
     })
   },
 })

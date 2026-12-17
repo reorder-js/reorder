@@ -14,7 +14,10 @@ import {
   type SubscriptionPricingSnapshot,
   SubscriptionStatus,
 } from "../../modules/subscription/types"
-import { addSubscriptionCadence } from "../../modules/subscription/utils/effective-next-renewal"
+import {
+  addSubscriptionCadence,
+  getSubscriptionBillingDay,
+} from "../../modules/subscription/utils/effective-next-renewal"
 import { buildSubscriptionPricingSnapshot } from "../../modules/subscription/utils/pricing-snapshot"
 import { ensureRenewalOrderLinks } from "./ensure-renewal-order-links"
 
@@ -33,6 +36,8 @@ export type CloseRecoveredRenewalCycleSubscription = {
   variant_id: string
   frequency_interval: SubscriptionFrequencyInterval
   frequency_value: number
+  started_at: Date | string
+  trial_ends_at: Date | string | null
   next_renewal_at: Date | string | null
   last_renewal_at: Date | string | null
   cancelled_at: Date | string | null
@@ -239,7 +244,8 @@ export async function closeRecoveredRenewalCycle(
   const computedNextRenewalAt = addSubscriptionCadence(
     new Date(cycle.scheduled_for),
     nextInterval,
-    nextValue
+    nextValue,
+    getSubscriptionBillingDay(input.subscription)
   )
 
   const nextPricingSnapshot = appliedPendingChanges

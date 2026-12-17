@@ -90,6 +90,7 @@ Covered through integration tests:
 - `run-dunning-retry` temporary failure and reschedule path
 - max-attempt exhaustion and unrecovered closure
 - manual `mark-recovered`, including closing the renewal cycle and scheduling the next cycle
+- month-end billing day preservation on recovery for both `run-dunning-retry` and `mark-dunning-recovered` (`28 Feb -> 31 Mar` for subscriptions anchored on day 31)
 - manual `mark-unrecovered`
 - retry-schedule override
 - dunning read-model query helpers

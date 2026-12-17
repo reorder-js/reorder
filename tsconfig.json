@@ -23,7 +23,7 @@
     "swc": true
   },
   "include": [
-    "**/*",
+    "src/**/*",
     ".medusa/types/*"
   ],
   "exclude": [
@@ -31,6 +31,9 @@
     ".medusa/server",
     ".medusa/admin",
     "src/admin",
-    ".cache"
+    ".cache",
+    "**/*.spec.ts",
+    "**/*.test.ts",
+    "src/**/__tests__"
   ]
 }

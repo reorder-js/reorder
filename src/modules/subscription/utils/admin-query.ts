@@ -101,6 +101,8 @@ type SubscriptionOrderLinkRecord = {
     status?: string | null
     frequency_interval?: "week" | "month" | "year" | null
     frequency_value?: number | null
+    started_at?: string | null
+    trial_ends_at?: string | null
     next_renewal_at?: string | null
     skip_next_cycle?: boolean | null
     pricing_snapshot?: {
@@ -179,13 +181,13 @@ const listFields = [
   "customer_snapshot",
   "product_snapshot",
   "pricing_snapshot",
+  "started_at",
   "created_at",
   "updated_at",
 ] as const
 
 const detailFields = [
   ...listFields,
-  "started_at",
   "cancel_effective_at",
   "shipping_address",
   "payment_context",
@@ -338,6 +340,8 @@ function mapListItem(
         frequency_interval:
           record.frequency_interval as SourceSubscriptionFrequencyInterval,
         frequency_value: record.frequency_value,
+        started_at: record.started_at,
+        trial_ends_at: record.trial_ends_at,
       })?.toISOString() ?? null,
     trial: {
       is_trial: record.is_trial,
@@ -436,6 +440,8 @@ function mapOrderSubscriptionSummary(
           frequency_interval:
             record.frequency_interval as SourceSubscriptionFrequencyInterval,
           frequency_value: record.frequency_value,
+          started_at: record.started_at,
+          trial_ends_at: record.trial_ends_at,
         })?.toISOString() ?? null,
     },
   }
@@ -982,6 +988,8 @@ export async function getAdminOrderSubscriptionSummary(
       "subscription.frequency_value",
       "subscription.next_renewal_at",
       "subscription.skip_next_cycle",
+      "subscription.started_at",
+      "subscription.trial_ends_at",
       "subscription.pricing_snapshot",
       "order.id",
     ],

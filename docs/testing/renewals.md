@@ -139,6 +139,7 @@ Covered through integration tests:
 - approval required, approved, and rejected transitions
 - force execution route and workflow behavior
 - renewal order subscription discount application (tax-inclusive and tax-exclusive percentage discounts, fixed discounts capped at line total, multi-quantity items, zero-discount snapshots, idempotency, `order_summary` synchronization, plan-change `pricing_snapshot` recalculation, and dunning failure/recovery retention)
+- month-end billing day preservation across shorter months (for both `started_at` and `trial_ends_at` anchors) and `effective_scheduled_for` projection when `skip_next_cycle` is enabled
 
 ### Admin API Coverage
 

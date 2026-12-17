@@ -42,7 +42,10 @@ import {
   SubscriptionPricingSnapshot,
   SubscriptionStatus,
 } from "../../modules/subscription/types"
-import { addSubscriptionCadence } from "../../modules/subscription/utils/effective-next-renewal"
+import {
+  addSubscriptionCadence,
+  getSubscriptionBillingDay,
+} from "../../modules/subscription/utils/effective-next-renewal"
 import { subscriptionErrors } from "../../modules/subscription/utils/errors"
 import { buildSubscriptionPricingSnapshot } from "../../modules/subscription/utils/pricing-snapshot"
 import { startDunningWorkflow } from "../start-dunning"
@@ -89,6 +92,7 @@ type SubscriptionRecord = {
   variant_id: string
   frequency_interval: SubscriptionFrequencyInterval
   frequency_value: number
+  started_at: Date
   next_renewal_at: Date | null
   last_renewal_at: Date | null
   paused_at: Date | null
@@ -799,7 +803,8 @@ export const processRenewalCycleStep = createStep(
       const nextRenewalAt = addSubscriptionCadence(
         scheduledAnchor,
         nextInterval,
-        nextValue
+        nextValue,
+        getSubscriptionBillingDay(subscription)
       )
       const finishedAt = new Date()
 

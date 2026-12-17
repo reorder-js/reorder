@@ -24,6 +24,8 @@ export type SubscriptionWorkflowRecord = {
   updated_at: Date
   frequency_interval: SubscriptionFrequencyInterval
   frequency_value: number
+  started_at: Date
+  trial_ends_at: Date | null
   next_renewal_at: Date | null
   paused_at: Date | null
   cancelled_at: Date | null

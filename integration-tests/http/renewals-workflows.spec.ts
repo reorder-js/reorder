@@ -899,6 +899,125 @@ medusaIntegrationTestRunner({
           }
         )
       })
+
+      it("preserves month-end billing day across shorter months during renewal execution", async () => {
+        const container = getContainer()
+        const subscriptionModule =
+          container.resolve<SubscriptionModuleService>(SUBSCRIPTION_MODULE)
+        const renewalModule =
+          container.resolve<RenewalModuleService>(RENEWAL_MODULE)
+
+        const startAnchoredSubscription = await createSubscriptionSeed(container, {
+          reference: "SUB-REN-MONTH-END-START",
+          skip_next_cycle: true,
+          frequency_interval: SubscriptionFrequencyInterval.MONTH,
+          frequency_value: 1,
+          next_renewal_at: new Date("2026-02-28T10:00:00.000Z"),
+        })
+        await subscriptionModule.updateSubscriptions({
+          id: startAnchoredSubscription.id,
+          started_at: new Date("2026-01-31T10:00:00.000Z"),
+        } as any)
+
+        const startAnchoredCycle = await createRenewalCycleSeed(container, {
+          subscription_id: startAnchoredSubscription.id,
+          scheduled_for: new Date("2026-02-28T10:00:00.000Z"),
+          status: RenewalCycleStatus.SCHEDULED,
+        })
+
+        await processRenewalCycleWorkflow(container).run({
+          input: {
+            renewal_cycle_id: startAnchoredCycle.id,
+            trigger_type: "scheduler",
+          },
+        })
+
+        const updatedStartAnchored =
+          await subscriptionModule.retrieveSubscription(startAnchoredSubscription.id)
+        const nextStartCycles = await renewalModule.listRenewalCycles({
+          subscription_id: startAnchoredSubscription.id,
+          status: RenewalCycleStatus.SCHEDULED,
+        } as any)
+
+        expect(
+          new Date(updatedStartAnchored.next_renewal_at as Date).toISOString()
+        ).toEqual("2026-03-31T10:00:00.000Z")
+        expect(nextStartCycles).toHaveLength(1)
+        expect(new Date(nextStartCycles[0].scheduled_for).toISOString()).toEqual(
+          "2026-03-31T10:00:00.000Z"
+        )
+
+        const trialAnchoredSubscription = await createSubscriptionSeed(container, {
+          reference: "SUB-REN-MONTH-END-TRIAL",
+          skip_next_cycle: true,
+          frequency_interval: SubscriptionFrequencyInterval.MONTH,
+          frequency_value: 1,
+          next_renewal_at: new Date("2026-02-28T10:00:00.000Z"),
+        })
+        await subscriptionModule.updateSubscriptions({
+          id: trialAnchoredSubscription.id,
+          started_at: new Date("2026-01-17T10:00:00.000Z"),
+          trial_ends_at: new Date("2026-01-31T10:00:00.000Z"),
+        } as any)
+
+        const trialAnchoredCycle = await createRenewalCycleSeed(container, {
+          subscription_id: trialAnchoredSubscription.id,
+          scheduled_for: new Date("2026-02-28T10:00:00.000Z"),
+          status: RenewalCycleStatus.SCHEDULED,
+        })
+
+        await processRenewalCycleWorkflow(container).run({
+          input: {
+            renewal_cycle_id: trialAnchoredCycle.id,
+            trigger_type: "scheduler",
+          },
+        })
+
+        const updatedTrialAnchored =
+          await subscriptionModule.retrieveSubscription(trialAnchoredSubscription.id)
+
+        expect(
+          new Date(updatedTrialAnchored.next_renewal_at as Date).toISOString()
+        ).toEqual("2026-03-31T10:00:00.000Z")
+      })
+
+      it("projects effective_scheduled_for on the billing day when skip_next_cycle is enabled", async () => {
+        const container = getContainer()
+        const subscriptionModule =
+          container.resolve<SubscriptionModuleService>(SUBSCRIPTION_MODULE)
+
+        const subscription = await createSubscriptionSeed(container, {
+          reference: "SUB-REN-SKIP-MONTH-END",
+          skip_next_cycle: true,
+          frequency_interval: SubscriptionFrequencyInterval.MONTH,
+          frequency_value: 1,
+          next_renewal_at: new Date("2026-02-28T10:00:00.000Z"),
+        })
+        await subscriptionModule.updateSubscriptions({
+          id: subscription.id,
+          started_at: new Date("2026-01-31T10:00:00.000Z"),
+        } as any)
+
+        await createRenewalCycleSeed(container, {
+          subscription_id: subscription.id,
+          scheduled_for: new Date("2026-02-28T10:00:00.000Z"),
+          status: RenewalCycleStatus.SCHEDULED,
+        })
+
+        const listResponse = await listAdminRenewals(container, {
+          limit: 10,
+          offset: 0,
+          subscription_id: subscription.id,
+        })
+
+        expect(listResponse.renewals).toHaveLength(1)
+        expect(
+          new Date(listResponse.renewals[0].scheduled_for).toISOString()
+        ).toEqual("2026-02-28T10:00:00.000Z")
+        expect(
+          new Date(listResponse.renewals[0].effective_scheduled_for).toISOString()
+        ).toEqual("2026-03-31T10:00:00.000Z")
+      })
     })
   },
 })

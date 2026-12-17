@@ -248,6 +248,8 @@ It is responsible for:
 - updating subscription cadence and snapshots
 - recording success or failure
 
+Next-renewal cadence keeps the subscription's billing day (`trial_ends_at` when valid, otherwise `started_at`). A shorter month renews on its last day, and the following renewal returns to the billing day (`31 Jan -> 28 Feb -> 31 Mar`; `29 Feb -> 28 Feb -> 29 Feb` on leap years). Mid-month schedules retain their current day so intentionally moved dates are not pulled back. The same calculation applies in `closeRecoveredRenewalCycle` when `Dunning` recovers payment and in `effective_scheduled_for` read-model projections.
+
 Current implementation detail:
 - the workflow acquires a Medusa workflow lock with key `renewal:${renewal_cycle_id}`
 - the current lock settings are `timeout = 10` seconds and `ttl = 120` seconds
